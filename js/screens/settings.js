@@ -92,7 +92,7 @@ export function renderHelp() {
     <div class="card-h"><span>はじめに1回だけ：ショートカットを作る</span></div>
     <div class="muted small">iPhone の中で文字を読み取ります。お金はかからず、ネットにも送りません。</div>
     <ol class="steps">
-      <li>「ショートカット」アプリを開いて、右上の <b>＋</b></li>
+      <li>「ショートカット」アプリを開いて、右上の <b>＋</b><br><span class="muted small">設定アプリの中にある「ショートカット」とは別物です。ホーム画面を下にスワイプして「ショートカット」で検索すると出てきます（消していたら App Store から無料で入れ直せます）</span></li>
       <li>「アクションを追加」で <b>写真を撮る</b> を検索して追加</li>
       <li>続けて <b>画像からテキストを抽出</b> を追加</li>
       <li>続けて <b>クリップボードにコピー</b> を追加</li>

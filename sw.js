@@ -3,7 +3,7 @@
 // つながらない・遅いときだけ保存しておいた中身を使う。
 // ファイルを増やしたら FILES に足して VERSION を上げる。
 
-const VERSION = 'finvault-0.2.0';
+const VERSION = 'finvault-0.2.1';
 const WAIT_MS = 4000; // これより遅ければ保存分で先に開く
 
 const FILES = [
