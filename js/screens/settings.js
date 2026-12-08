@@ -22,7 +22,7 @@ let setupForm = { carryover: 'yes' };
 
 export function renderSetup() {
   return `
-  <div class="brand-hdr"><div class="brand">おこづかい帳</div><div class="muted small">レシートを撮るだけ。サボっても取り戻せる。</div></div>
+  <div class="brand-hdr"><div class="brand">FINVAULT</div><div class="muted small">レシートを撮るだけ。サボっても取り戻せる。</div></div>
   <section class="card stack">
     <label class="field"><span class="lbl">毎月のお小遣い</span><input id="s-amount" class="amount-in" type="text" inputmode="numeric" placeholder="30000" autocomplete="off"></label>
     <label class="field"><span class="lbl">もらう日</span><select id="s-payday">${paydayOptions(25)}</select></label>
@@ -77,7 +77,7 @@ export function renderSettings() {
     <button type="button" class="btn2" data-act="forgetLearned">覚えたカテゴリを忘れる</button>
     <button type="button" class="danger" data-act="wipeAll">すべてのデータを消す</button>
   </section>
-  <div class="center muted tiny">おこづかい帳 ${esc(VERSION)}</div>`;
+  <div class="center muted tiny">FINVAULT ${esc(VERSION)}</div>`;
 }
 
 let settingsFrom = 'now';
@@ -217,11 +217,11 @@ export const settingsActions = {
 
   async exportBackup() {
     const data = exportData();
-    const name = `okozukai-${todayYmd()}.json`;
+    const name = `finvault-${todayYmd()}.json`;
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const file = new File([blob], name, { type: 'application/json' });
     try {
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'おこづかい帳のバックアップ' });
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'FINVAULT のバックアップ' });
       else {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);

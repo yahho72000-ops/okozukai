@@ -24,7 +24,7 @@ export function render() {
 
   return `
   <header class="top">
-    <div class="app-name">おこづかい帳</div>
+    <div class="app-name">FINVAULT</div>
     <div class="muted small">${esc(md(p.start))}〜${esc(md(p.end))}・あと${s.daysLeft}日</div>
   </header>
 

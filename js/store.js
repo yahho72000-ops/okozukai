@@ -66,7 +66,7 @@ export function exportData() {
 }
 
 export function checkBackup(data) {
-  if (!data || data.app !== 'okozukai' || data.format !== 1) return 'おこづかい帳のバックアップではないようです';
+  if (!data || data.app !== 'okozukai' || data.format !== 1) return 'FINVAULT のバックアップではないようです';
   const s = data.settings;
   if (!s || !Number.isInteger(s.payday) || s.payday < 1 || s.payday > 31) return '設定が読めません';
   if (!Array.isArray(s.allowanceHistory) || !s.allowanceHistory.every((h) => Number.isInteger(h.amount) && /^\d{4}-\d{2}-\d{2}$/.test(h.from))) return 'お小遣いの額が読めません';
