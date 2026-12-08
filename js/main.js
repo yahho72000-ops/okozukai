@@ -72,7 +72,7 @@ function applyTheme() {
   const t = state.settings?.theme || 'dark';
   document.documentElement.dataset.theme = t;
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f0f10' : '#f5f5f7');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0b0b' : '#f6f5f2');
 }
 
 for (const m of [add.addActions, receipt.receiptActions, settings.settingsActions]) {

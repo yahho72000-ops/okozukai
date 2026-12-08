@@ -1,15 +1,19 @@
 // オフラインでも動くように、アプリ本体を iPhone に保存しておく仕組み
-// アプリを更新したら VERSION を上げる（開いたときに自動で入れ替わる）
+// ネットにつながるときは毎回最新を取りに行き（更新がすぐ届く）、
+// つながらない・遅いときだけ保存しておいた中身を使う。
+// ファイルを増やしたら FILES に足して VERSION を上げる。
 
-const VERSION = 'okozukai-0.1.1';
+const VERSION = 'finvault-0.2.0';
+const WAIT_MS = 4000; // これより遅ければ保存分で先に開く
+
 const FILES = [
   './',
   './index.html',
   './manifest.json',
   './css/app.css',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png',
+  './icons/finvault-180.png',
+  './icons/finvault-192.png',
+  './icons/finvault-512.png',
   './js/main.js',
   './js/version.js',
   './js/util.js',
@@ -29,7 +33,11 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSION)
+      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -43,5 +51,24 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)));
+  e.respondWith(networkFirst(e, req));
 });
+
+async function networkFirst(e, req) {
+  const cache = await caches.open(VERSION);
+  let saving = null;
+  // ページ本体は URL から作り直す（Safari で navigate のまま設定を変えると失敗することがあるため）
+  const fresh = req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache' }) : new Request(req, { cache: 'no-cache' });
+  const net = fetch(fresh).then((res) => {
+    if (res.ok) saving = cache.put(req, res.clone());
+    return res;
+  });
+  e.waitUntil(net.then(() => saving, () => null));
+  const late = new Promise((r) => setTimeout(r, WAIT_MS, null));
+  try {
+    const res = await Promise.race([net, late]);
+    if (res) return res;
+  } catch { /* オフライン */ }
+  const hit = await cache.match(req, { ignoreSearch: true });
+  return hit || net;
+}

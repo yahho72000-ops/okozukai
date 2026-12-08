@@ -291,6 +291,9 @@ test('カテゴリを当てる', () => {
   assert.equal(guessCategory('おにぎり 紅しゃけ', ''), 'food');
   assert.equal(guessCategory('ブラックサンダー', ''), 'snack');
   assert.equal(guessCategory('からあげクン レギュラー', 'ローソン'), 'food');
+  assert.equal(guessCategory('飲み会', ''), 'alcohol');
+  assert.equal(guessCategory('本', ''), 'study');
+  assert.notEqual(guessCategory('お茶 2本', ''), 'study');
   assert.equal(guessCategory('L 午後の紅茶 ミルクティー', ''), 'drink');
   assert.equal(guessCategory('スコーン', 'スターバックス コーヒー'), 'drink');
   assert.equal(guessCategory('メロンパン', ''), 'food');
