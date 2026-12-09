@@ -1,6 +1,6 @@
 // 記録する：レシート（ショートカット・貼り付け）・手で入れる・臨時収入・チャージ・お金を移す・残高合わせ
 
-import { state, putEntry, deleteEntry, saveLearned, saveSettings } from '../store.js';
+import { state, putEntry, deleteEntry, saveLearned, saveSettings, DEFAULT_PHOTO_SHORTCUT } from '../store.js';
 import { PICKABLE, catName, acctName, acctOf, accounts, balances, balanceFix, emoneyPocket, cardAcct } from '../model.js';
 import { parseReceipt } from '../receipt.js';
 import { guessCategory, storeCategory, learn } from '../categorize.js';
@@ -9,7 +9,8 @@ import { openSheet, closeSheet, sheetEl, toast, ask, icon } from '../ui.js';
 import { catGrid, acctSeg, markSeg } from './common.js';
 import { storeDraft, editReceipt } from './receipt.js';
 import { looksLikePayPay, parsePayPay } from '../paypay.js';
-import { startImport } from './paypay.js';
+import { startImport } from './import.js';
+import { looksLikeCardHistory, parseCardHistory } from '../cardhist.js';
 
 // 払うときに最初に選んでおく置き場所（前に使ったもの。なければ電子マネー）
 function defaultPay() {
@@ -31,12 +32,12 @@ export function render(params = {}) {
   return `
   <header class="top"><div class="app-name">記録する</div></header>
 
-  ${waiting ? `<button type="button" class="bigbtn primary" data-act="pasteReceipt">${icon('paste')}<span><b>読み取った文字を貼り付ける</b><span class="small">ショートカットで撮ったら、ここを押す</span></span></button>` : ''}
+  ${waiting ? `<button type="button" class="bigbtn primary" data-act="pasteReceipt">${icon('paste')}<span><b>読み取った文字を貼り付ける</b><span class="small">ショートカットで読み取ったら、ここを押す</span></span></button>` : ''}
 
   <button type="button" class="bigbtn ${waiting ? '' : 'primary'}" data-act="runShortcut">${icon('camera')}<span><b>レシートを撮る</b><span class="small">ショートカットで撮影 → 文字をコピー</span></span></button>
   ${waiting ? '' : `<button type="button" class="bigbtn" data-act="pasteReceipt">${icon('paste')}<span><b>コピーした文字を貼り付ける</b><span class="small">写真アプリの文字認識でコピーしたときも</span></span></button>`}
   <button type="button" class="bigbtn" data-act="openManual">${icon('pen')}<span><b>手で入れる</b><span class="small">レシートなし・ネットで買った・ざっくり金額だけ</span></span></button>
-  <button type="button" class="bigbtn" data-act="openPayPayHelp">${icon('list')}<span><b>PayPayの履歴から入れる</b><span class="small">取引履歴のスクショから、まとめて記録</span></span></button>
+  <button type="button" class="bigbtn" data-act="openHistoryHelp">${icon('list')}<span><b>PayPay・カードの履歴から入れる</b><span class="small">履歴のスクショから、まとめて記録</span></span></button>
 
   <div class="grid2">
     <button type="button" class="bigbtn tile" data-act="openIncome">${icon('coin')}<b>臨時収入</b></button>
@@ -53,13 +54,22 @@ export function render(params = {}) {
 
 export async function startDraftFromText(text) {
   const today = todayYmd();
-  // PayPay の取引履歴なら、まとめて入れる画面へ
+  // PayPay の取引履歴・カードの明細なら、まとめて入れる画面へ
   if (looksLikePayPay(text)) {
     const pp = parsePayPay(text);
     if (pp && (pp.items.length || pp.points)) {
       closeSheet();
-      startImport(pp);
-      addActions.go('paypay');
+      startImport(pp, 'paypay');
+      addActions.go('import');
+      return;
+    }
+  }
+  if (looksLikeCardHistory(text, today)) {
+    const cc = parseCardHistory(text, { today });
+    if (cc && cc.items.length) {
+      closeSheet();
+      startImport(cc, 'card');
+      addActions.go('import');
       return;
     }
   }
@@ -323,18 +333,29 @@ export const addActions = {
       note: `カードで使った分は、使ったときにお小遣いから引いてあるので、口座からの引き落としは予算に関係ありません。${unpaid ? `まだ払っていない分は ${yen(unpaid)} です。` : ''}`,
     });
   },
-  openPayPayHelp() {
+  // PayPay の取引履歴・カードの明細のスクショから入れる
+  openHistoryHelp() {
+    const name = state.settings.photoShortcutName || DEFAULT_PHOTO_SHORTCUT;
     openSheet(`
-      <div class="sheet-title">PayPayの履歴から入れる</div>
+      <div class="sheet-title">PayPay・カードの履歴から入れる</div>
+      <div class="muted small">PayPay の「取引履歴」や、カードのアプリの「ご利用明細」をスクリーンショットしておきます。写っている取引をまとめて読み取ります（何枚でも、重なっていても大丈夫です）。</div>
+      <button type="button" class="btn" data-act="runPhotoShortcut">${icon('camera')}<span>スクショを選んで読み取る</span></button>
+      <div class="muted tiny">ショートカット「${esc(name)}」を使います。<button type="button" class="linkbtn" data-act="goHelpPhoto">作り方を見る</button></div>
+      <div class="sec"><span>ショートカットを使わないとき</span></div>
       <ol class="steps small">
-        <li>PayPay の「取引履歴」を開いて、スクリーンショットを撮る</li>
-        <li>写真アプリでそのスクショを開き、右下の文字認識ボタン（四角の中に線）を押す</li>
-        <li>「すべてをコピー」を押す</li>
-        <li>FINVAULT に戻って、下のボタンを押す</li>
+        <li>写真アプリでスクショを開き、右下の文字認識ボタン（四角の中に線）を押す</li>
+        <li>「すべてをコピー」を押して、下のボタンを押す</li>
       </ol>
-      <div class="muted small">1枚に写っている取引をまとめて読み取ります。前に入れたものは「記録ずみ」になるので、同じ画面をもう一度読んでも二重になりません。ポイントの付与は記録しません。</div>
-      <button type="button" class="btn" data-act="pasteReceipt">${icon('paste')}<span>コピーした文字を貼り付ける</span></button>
-      <button type="button" class="btn2" data-act="closeSheet">やめる</button>`);
+      <button type="button" class="btn3" data-act="pasteReceipt">${icon('paste')}<span>コピーした文字を貼り付ける</span></button>
+      <div class="muted tiny">前に入れたものは「記録ずみ」になるので、同じ画面をもう一度読んでも二重になりません。</div>`);
+  },
+  runPhotoShortcut() {
+    const name = state.settings.photoShortcutName || DEFAULT_PHOTO_SHORTCUT;
+    addActions.go('add', { waiting: true });
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(name)}`;
+    setTimeout(() => {
+      if (document.visibilityState === 'visible') toast('ショートカットが開かないときは「作り方を見る」から作ってください', { ms: 5000 });
+    }, 2500);
   },
   // 前の期間の余りを貯金に回す（ホームのまとめから）
   openSaveLeftover(ds) {

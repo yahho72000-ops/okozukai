@@ -1,6 +1,6 @@
 // 設定・最初の設定・ショートカットの作り方
 
-import { state, saveSettings, putEntry, exportData, importData, wipe, saveLearned, runFixed, newSettings, applyRegistries, DEFAULT_SHORTCUT } from '../store.js';
+import { state, saveSettings, putEntry, exportData, importData, wipe, saveLearned, runFixed, newSettings, applyRegistries, DEFAULT_SHORTCUT, DEFAULT_PHOTO_SHORTCUT } from '../store.js';
 import {
   periodOf, nextPeriod, allowanceFor, summarize, adjustEntry, accounts, acctName, KINDS, DEFAULT_ACCOUNTS, CATS, PICKABLE, catName, isPocket, validFixed,
 } from '../model.js';
@@ -84,7 +84,8 @@ export function renderSettings() {
 
   <div class="sec"><span>レシート</span></div>
   <section class="card stack">
-    <label class="field"><span class="lbl">ショートカットの名前</span><input id="st-sc" type="text" value="${esc(st.shortcutName || DEFAULT_SHORTCUT)}" maxlength="40" autocomplete="off"></label>
+    <label class="field"><span class="lbl">レシートを撮るショートカットの名前</span><input id="st-sc" type="text" value="${esc(st.shortcutName || DEFAULT_SHORTCUT)}" maxlength="40" autocomplete="off"></label>
+    <label class="field"><span class="lbl">スクショを読むショートカットの名前（PayPay・カードの履歴）</span><input id="st-psc" type="text" value="${esc(st.photoShortcutName || DEFAULT_PHOTO_SHORTCUT)}" maxlength="40" autocomplete="off"></label>
     <div class="grid2"><button type="button" class="btn3" data-act="saveShortcut">名前を保存</button><button type="button" class="btn3" data-act="goHelp">作り方を見る</button></div>
     <div class="field"><span class="lbl">読み取ったあと</span>${seg('quick', [['yes', '合計が合えばすぐ保存'], ['no', '毎回確かめる']], st.receiptQuick === false ? 'no' : 'yes')}</div>
     <div class="muted small">すぐ保存しても、記録したあとに出る「直す」や履歴から直せます。合計が合わないときは、いつも確かめる画面が出ます。</div>
@@ -120,6 +121,7 @@ let settingsFrom = 'now';
 
 export function renderHelp() {
   const name = state.settings?.shortcutName || DEFAULT_SHORTCUT;
+  const photo = state.settings?.photoShortcutName || DEFAULT_PHOTO_SHORTCUT;
   return `
   ${hdr('使い方', 'back')}
   <section class="card stack">
@@ -152,15 +154,19 @@ export function renderHelp() {
       <li><b>レシートがないとき</b>：「手で入れる」で金額だけ。メモに品名を書くと、カテゴリを覚えます。</li>
     </ul>
   </section>
-  <section class="card stack">
-    <div class="card-h"><span>PayPay の履歴から入れる</span></div>
+  <section class="card stack" id="help-photo">
+    <div class="card-h"><span>PayPay・カードの履歴から入れる</span></div>
+    <div class="muted small">PayPay の「取引履歴」や、カードのアプリの「ご利用明細」のスクリーンショットから、取引をまとめて記録します。スクショを選ぶショートカットを1つ作っておくと楽です。</div>
     <ol class="steps">
-      <li>PayPay の <b>取引履歴</b> を開いて、スクリーンショットを撮る</li>
-      <li>写真アプリでスクショを開き、右下の <b>文字認識ボタン</b> →「すべてをコピー」</li>
-      <li>このアプリの「記録する」→ <b>コピーした文字を貼り付ける</b></li>
-      <li>読み取った取引が並ぶので、記録しないもののチェックを外して保存</li>
+      <li>「ショートカット」アプリで右上の <b>＋</b></li>
+      <li>「アクションを追加」で <b>写真を選択</b> を追加し、右の「＞」を開いて <b>複数を選択</b> をオンにする</li>
+      <li>続けて <b>画像からテキストを抽出</b> を追加</li>
+      <li>続けて <b>テキストを結合</b> を追加し、区切りを <b>改行</b> にする</li>
+      <li>続けて <b>クリップボードにコピー</b> を追加</li>
+      <li>名前を <b>${esc(photo)}</b> にして「完了」</li>
     </ol>
-    <div class="muted small">「残高」で払ったものは PayPay、「PayPayカード」で払ったものはクレジットカードから払ったことにします。前に入れたものは「記録ずみ」になるので、同じ画面を何度読んでも二重になりません。レシートで記録したものと同じ日・同じ金額のものは、最初からチェックを外しておきます。</div>
+    <div class="muted small">使うときは「記録する」→「PayPay・カードの履歴から入れる」→「スクショを選んで読み取る」→ スクショを選ぶ → このアプリに戻って「読み取った文字を貼り付ける」。<br>ショートカットを作らなくても、写真アプリでスクショを開いて右下の文字認識ボタン →「すべてをコピー」→「コピーした文字を貼り付ける」でも入れられます。</div>
+    <div class="muted small">PayPay は「残高」で払ったものを PayPay、「PayPayカード」で払ったものをカードから払ったことにします。カードの明細はカードから払ったことにします。前に入れたものは「記録ずみ」になるので、同じ画面を何度読んでも二重になりません。レシートなどで記録したものと同じ日・同じ金額のものは、最初からチェックを外しておきます。</div>
   </section>
   <section class="card stack">
     <div class="card-h"><span>クレジットカード</span></div>
@@ -333,8 +339,10 @@ export const settingsActions = {
 
   async saveShortcut() {
     const name = v('st-sc').trim();
-    if (!name) return;
+    const photo = v('st-psc').trim();
+    if (!name || !photo) return;
     state.settings.shortcutName = name;
+    state.settings.photoShortcutName = photo;
     await saveSettings();
     toast('保存しました');
   },
@@ -404,6 +412,10 @@ export const settingsActions = {
   goHelpNotice() {
     settingsActions.go('help');
     setTimeout(() => document.getElementById('help-notice')?.scrollIntoView({ block: 'start' }), 60);
+  },
+  goHelpPhoto() {
+    settingsActions.go('help');
+    setTimeout(() => document.getElementById('help-photo')?.scrollIntoView({ block: 'start' }), 60);
   },
 
   // ---- お金の置き場所 ----

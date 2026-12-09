@@ -5,6 +5,7 @@ import { validEntry, isCat, setAccounts, setCustomCats, DEFAULT_ACCOUNTS, fixedD
 import { uid } from './util.js';
 
 export const DEFAULT_SHORTCUT = 'おこづかいレシート';
+export const DEFAULT_PHOTO_SHORTCUT = 'おこづかい写真';
 
 export const state = {
   db: null,
@@ -20,6 +21,7 @@ export const state = {
 function withDefaults(s) {
   const out = {
     shortcutName: DEFAULT_SHORTCUT,
+    photoShortcutName: DEFAULT_PHOTO_SHORTCUT,
     theme: 'dark',
     accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
     customCats: [],

@@ -7,6 +7,7 @@ import {
 } from '../js/model.js';
 import { parseReceipt, splitPrice, findDate } from '../js/receipt.js';
 import { parsePayPay, looksLikePayPay } from '../js/paypay.js';
+import { parseCardHistory, looksLikeCardHistory, cleanCardStore } from '../js/cardhist.js';
 import { guessCategory, learn } from '../js/categorize.js';
 import { toInt, yen, yenShort } from '../js/util.js';
 
@@ -552,6 +553,75 @@ PayPay銀行
 });
 test('PayPay：レシートは PayPay の履歴とまちがえない', () => {
   assert.equal(looksLikePayPay('ローソン\n2026年12月9日 12:30\nおにぎり ¥160\n合計 ¥160\nPayPay ¥160'), false);
+});
+
+// ---- カードの明細 ----
+const CC = `QP マクドナルドハンナホウライテ
+2026/11/29 1回払い
+¥1,110
+QP セブン-イレブン
+2026/11/28 1回払い
+¥ 898
+QP エネオス エスエス
+i
+2026/11/26 1回払い
+¥7,024
+ANTHROPIC* CLAUDE SU利用国USA
+2026/11/25 1回払い
+¥3,636
+QP セブン-イレブン
+2026/11/25 1回払い
+¥790
+楽天トラベル高速バス・バスツア
+708966
+2026/11/25 1回払い
+¥11,000
+金額調整あり`;
+const ccWant = (r) =>
+  assert.deepEqual(r.items.map((x) => [x.kind, x.date, x.store, x.amount]), [
+    ['pay', '2026-11-29', 'マクドナルドハンナホウライテ', 1110],
+    ['pay', '2026-11-28', 'セブン-イレブン', 898],
+    ['pay', '2026-11-26', 'エネオス エスエス', 7024],
+    ['pay', '2026-11-25', 'ANTHROPIC* CLAUDE SU', 3636],
+    ['pay', '2026-11-25', 'セブン-イレブン', 790],
+    ['pay', '2026-11-25', '楽天トラベル高速バス・バスツア', 11000],
+  ]);
+const ccLines = CC.split('\n');
+test('カード明細：1行ずつ読んだとき', () => {
+  assert.ok(looksLikeCardHistory(CC, '2026-12-09'));
+  assert.equal(looksLikePayPay(CC), false);
+  ccWant(parseCardHistory(CC, { today: '2026-12-09' }));
+});
+test('カード明細：金額が日付の前・同じ行', () => {
+  ccWant(parseCardHistory(CC.replace(/(\n2026\/11\/\d+ 1回払い)\n(¥ ?[\d,]+)/g, '\n$2$1'), { today: '2026-12-09' }));
+  ccWant(parseCardHistory(CC.replace(/(2026\/11\/\d+ 1回払い)\n(¥ ?[\d,]+)/g, '$1 $2'), { today: '2026-12-09' }));
+});
+test('カード明細：金額が最後にまとめて', () => {
+  const t = ccLines.filter((l) => !/^¥/.test(l)).join('\n') + '\n' + ccLines.filter((l) => /^¥/.test(l)).join('\n');
+  ccWant(parseCardHistory(t, { today: '2026-12-09' }));
+});
+test('カード明細：上の見出し・返品・年なしの日付', () => {
+  const r = parseCardHistory(`ご利用明細\n2026年12月お支払い分\n¥23,458\n${CC}\nユニクロ\n2026/11/24 1回払い\n-¥1,990`, { today: '2026-12-09' });
+  assert.equal(r.items.length, 7);
+  assert.deepEqual(r.items[0].amount, 1110);
+  assert.deepEqual([r.items[6].kind, r.items[6].store, r.items[6].amount], ['refund', 'ユニクロ', 1990]);
+  const y = parseCardHistory('ローソン\n12/30 1回払い\n¥500\nスタバ\n1/2\n¥600', { today: '2027-01-05' });
+  assert.deepEqual(y.items.map((x) => x.date), ['2026-12-30', '2027-01-02']);
+});
+test('カード明細：店の名前をきれいに', () => {
+  assert.equal(cleanCardStore('QP セブン-イレブン'), 'セブン-イレブン');
+  assert.equal(cleanCardStore('iD ローソン'), 'ローソン');
+  assert.equal(cleanCardStore('ANTHROPIC* CLAUDE SU利用国USA'), 'ANTHROPIC* CLAUDE SU');
+  assert.equal(cleanCardStore('楽天トラベル高速バス・バスツア 708966'), '楽天トラベル高速バス・バスツア');
+  assert.equal(guessCategory('エネオス エスエス', 'エネオス エスエス', {}), 'transport');
+});
+test('カード明細：レシートとまちがえない', () => {
+  const receipts = [
+    'セブン-イレブン\n2026年12月9日(水) 12:30\nおにぎり ¥160\nお茶 ¥150\n小計 ¥310\n合計 ¥310\nお預り ¥1,000\nお釣 ¥690',
+    'ENEOS\n2026/11/26 10:11\nレギュラー 40.2L\n¥7,024\nクレジット 1回払い\n領収書',
+    'カフェ\n2026/12/01\nラテ 500円\n合計 500円\n有効期限 2027/12/01',
+  ];
+  for (const t of receipts) assert.equal(looksLikeCardHistory(t, '2026-12-09'), false, t.split('\n')[0]);
 });
 
 console.log(`\n${pass} 件 OK${fail ? ` / ${fail} 件 NG` : ''}`);
