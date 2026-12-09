@@ -68,7 +68,7 @@ function notices(today, s) {
 }
 
 // お金の全体：置き場所ごとと合計
-function moneyCard(today) {
+function moneyCard(today, s) {
   if (!state.settings.acctSetup) {
     return `<section class="card">
     <div class="card-h"><span>お金の全体</span></div>
@@ -77,14 +77,21 @@ function moneyCard(today) {
   </section>`;
   }
   const b = balances(state.entries, state.settings, today);
-  const row = (label, v, cls = '') => `<div class="money-row ${cls}"><span>${label}</span><b class="${v < 0 ? 'neg' : ''}">${yen(v)}</b></div>`;
-  const pockets = accounts().filter((a) => a.kind === 'pocket');
-  const others = accounts().filter((a) => a.kind !== 'pocket');
+  const row = (label, v, cls = '', plain = false) => `<div class="money-row ${cls}"><span>${label}</span><b class="${v < 0 && !plain ? 'neg' : ''}">${yen(v)}</b></div>`;
+  // カード：まだ払っていない分をマイナスで（使ったことのあるカードだけ）
+  const used = new Set(state.entries.flatMap((e) => (e.type === 'transfer' ? [e.from, e.to] : [e.acct])));
+  const cards = accounts().filter((a) => a.kind === 'card' && (used.has(a.id) || b.by[a.id]));
+  const pockets = [...accounts().filter((a) => a.kind === 'pocket'), ...cards];
+  const others = accounts().filter((a) => a.kind === 'bank' || a.kind === 'savings');
+  const cardRow = (a) => row(`${esc(a.name)}<span class="muted tiny">（未払い）</span>`, b.by[a.id] || 0, 'sub', true);
+  // カード代を口座から払うと、手元のお小遣いは「今の残り」よりその分多くなる
+  const gap = cards.length ? b.pocket - s.remaining : 0;
   return `<section class="card">
     <div class="card-h"><span>お金の全体</span><button type="button" class="linkbtn" data-act="openAdjust">残高を合わせる</button></div>
     <div class="money">
-      ${pockets.map((a) => row(esc(a.name), b.by[a.id] || 0, 'sub')).join('')}
+      ${pockets.map((a) => (a.kind === 'card' ? cardRow(a) : row(esc(a.name), b.by[a.id] || 0, 'sub'))).join('')}
       ${pockets.length > 1 ? row('お小遣い 計', b.pocket, 'subtotal') : ''}
+      ${gap > 0 ? `<div class="muted tiny money-note">お小遣い 計が「今の残り」より ${yen(gap)} 多いのは、カード代を口座から払ったぶんです。</div>` : ''}
       ${others.map((a) => row(esc(a.name), b.by[a.id] || 0)).join('')}
       ${row('合計', b.total, 'total')}
     </div>
@@ -131,7 +138,7 @@ export function render() {
 
   ${none ? `<div class="hint">はじめの一歩：レシートを撮るか、「手で入れる」で金額だけ入れてみてください。数日サボっても大丈夫。あとでまとめて撮るか、「残高合わせ」で取り戻せます。</div>` : ''}
 
-  ${moneyCard(today)}
+  ${moneyCard(today, s)}
 
   <section class="card">
     <div class="card-h"><span>カテゴリ別</span><span class="muted tiny">押すと中身</span></div>

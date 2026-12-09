@@ -30,7 +30,7 @@ export function renderSetup() {
     <label class="field"><span class="lbl">もらう日</span><select id="s-payday">${paydayOptions(25)}</select></label>
     <div class="field"><span class="lbl">余ったお小遣いは</span>${seg('carryover', [['yes', '次の期間に繰り越す'], ['no', '貯金に回す']], setupForm.carryover)}</div>
     <div class="sec"><span>今のお金（わからなければ空でOK）</span></div>
-    ${DEFAULT_ACCOUNTS.map((a) => `<label class="field"><span class="lbl">${esc(a.name)}${a.kind === 'pocket' ? '<span class="muted tiny">（お小遣い）</span>' : ''}</span><input id="s-${a.id}" class="amount-in" type="text" inputmode="numeric" placeholder="空でOK" autocomplete="off"></label>`).join('')}
+    ${DEFAULT_ACCOUNTS.filter((a) => a.kind !== 'card').map((a) => `<label class="field"><span class="lbl">${esc(a.name)}${a.kind === 'pocket' ? '<span class="muted tiny">（お小遣い）</span>' : ''}</span><input id="s-${a.id}" class="amount-in" type="text" inputmode="numeric" placeholder="空でOK" autocomplete="off"></label>`).join('')}
     <div class="muted small">名前（口座1 など）は、あとで設定から変えられます。</div>
     <div class="err" id="s-err"></div>
     <button type="button" class="btn" data-act="finishSetup">はじめる</button>
@@ -152,6 +152,20 @@ export function renderHelp() {
       <li><b>レシートがないとき</b>：「手で入れる」で金額だけ。メモに品名を書くと、カテゴリを覚えます。</li>
     </ul>
   </section>
+  <section class="card stack">
+    <div class="card-h"><span>PayPay の履歴から入れる</span></div>
+    <ol class="steps">
+      <li>PayPay の <b>取引履歴</b> を開いて、スクリーンショットを撮る</li>
+      <li>写真アプリでスクショを開き、右下の <b>文字認識ボタン</b> →「すべてをコピー」</li>
+      <li>このアプリの「記録する」→ <b>コピーした文字を貼り付ける</b></li>
+      <li>読み取った取引が並ぶので、記録しないもののチェックを外して保存</li>
+    </ol>
+    <div class="muted small">「残高」で払ったものは PayPay、「PayPayカード」で払ったものはクレジットカードから払ったことにします。前に入れたものは「記録ずみ」になるので、同じ画面を何度読んでも二重になりません。レシートで記録したものと同じ日・同じ金額のものは、最初からチェックを外しておきます。</div>
+  </section>
+  <section class="card stack">
+    <div class="card-h"><span>クレジットカード</span></div>
+    <div class="muted small">カードで払ったときは「どこから払った？」でカードを選びます。使った分はそのときお小遣いから引くので、「今の残り」はすぐ減ります。口座から代金が引き落とされたら、「記録する」→ <b>カードの引き落とし</b> で入れてください（予算は変わりません）。<br>口座から払った分、手元の現金などは「今の残り」より多くなります。</div>
+  </section>
   <section class="card stack" id="help-notice">
     <div class="card-h"><span>毎晩の通知（20時など）</span></div>
     <div class="muted small">ショートカットの「オートメーション」で、決まった時刻に通知を出します。1回設定すれば毎日届きます。</div>
@@ -188,15 +202,17 @@ const sheetErr = (msg) => {
   if (el) el.textContent = msg;
 };
 
+const CARD_NOTE = '「カード」は、使った分をそのときお小遣いから引きます。口座からの引き落としは予算に入れません。';
+
 function acctSheet(a) {
   editing = { id: a?.id || null, kind: a?.kind || 'bank' };
   openSheet(`
     <div class="sheet-title">${a ? '置き場所を直す' : '置き場所を足す'}</div>
     <label class="field"><span class="lbl">名前</span><input id="a-name" type="text" maxlength="12" value="${esc(a?.name || '')}" placeholder="例：ゆうちょ・楽天Edy" autocomplete="off"></label>
     ${a
-      ? `<div class="muted small">種類：${esc(KINDS[a.kind])}${a.id === 'wallet' ? '（お小遣いは毎期間ここに入ります）' : ''}</div>`
-      : `<div class="field"><span class="lbl">種類</span>${seg('akind', [['pocket', 'お小遣い（電子マネーなど）'], ['bank', '口座'], ['savings', '貯金']], 'bank')}</div>
-         <div class="muted small">「お小遣い」にすると、ここでの出入りを予算で数えます。</div>`}
+      ? `<div class="muted small">種類：${esc(KINDS[a.kind])}${a.id === 'wallet' ? '（お小遣いは毎期間ここに入ります）' : ''}</div>${a.kind === 'card' ? `<div class="muted small">${CARD_NOTE}</div>` : ''}`
+      : `<div class="field"><span class="lbl">種類</span>${seg('akind', [['pocket', 'お小遣い'], ['card', 'カード'], ['bank', '口座'], ['savings', '貯金']], 'bank')}</div>
+         <div class="muted small">「お小遣い」（現金・電子マネー）は、ここでの出入りを予算で数えます。<br>${CARD_NOTE}</div>`}
     <div class="err"></div>
     <button type="button" class="btn sheet-save" data-act="acctSave">保存</button>
     ${a && a.id !== 'wallet' ? '<button type="button" class="danger" data-act="acctDel">この置き場所を消す</button>' : ''}`);

@@ -1,7 +1,7 @@
 // 履歴・振り返り：期間ごとの記録・カテゴリ別・よく買ったもの
 
 import { state } from '../store.js';
-import { periodOf, prevPeriod, nextPeriod, summarize, topItems, catName, catBreakdown, acctOf, isPocket, periodHistory, moneySeries } from '../model.js';
+import { periodOf, prevPeriod, nextPeriod, summarize, topItems, catName, catBreakdown, acctOf, inBudget, periodHistory, moneySeries } from '../model.js';
 import { esc, yen, md, mdw, todayYmd } from '../util.js';
 import { catBarsHtml, drawMonthly, monthlyTable, drawMoney, moneyTable } from '../charts.js';
 import { icon } from '../ui.js';
@@ -35,7 +35,7 @@ function grouped(entries) {
 function catRows(entries, cat) {
   const rows = [];
   for (const e of [...entries].sort(byDateDesc)) {
-    if (e.type !== 'expense' || !isPocket(acctOf(e))) continue;
+    if (e.type !== 'expense' || !inBudget(acctOf(e))) continue;
     if (Array.isArray(e.items) && e.items.length) {
       for (const it of e.items) if (it.cat === cat) rows.push({ e, name: it.name, price: it.price });
     } else if (catBreakdown(e).some((x) => x.cat === cat)) rows.push({ e, name: entryTitle(e), price: e.amount });

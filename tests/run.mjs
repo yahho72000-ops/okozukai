@@ -6,6 +6,7 @@ import {
   periodHistory, moneySeries, recordDays, streak, lastActive, fixedDue, setCustomCats, isCat, catName, PICKABLE,
 } from '../js/model.js';
 import { parseReceipt, splitPrice, findDate } from '../js/receipt.js';
+import { parsePayPay, looksLikePayPay } from '../js/paypay.js';
 import { guessCategory, learn } from '../js/categorize.js';
 import { toInt, yen, yenShort } from '../js/util.js';
 
@@ -436,6 +437,121 @@ test('直したカテゴリを覚える', () => {
   const l = learn({}, { store: 'セブン-イレブン', items: [{ name: 'ﾌﾞﾗｯｸｻﾝﾀﾞｰ', price: 40, cat: 'food' }] });
   assert.equal(guessCategory('ブラックサンダー', '', l), 'food');
   assert.equal(guessCategory('謎の品', 'セブン-イレブン', l), 'food');
+});
+
+// ---- クレジットカード ----
+test('カード：使ったときに予算から引き、口座からの引き落としは予算に入れない', () => {
+  const es = [
+    ...entries,
+    { id: 'b0', type: 'income', date: '2026-12-01', amount: 200000, acct: 'bank', source: 'start', memo: 'はじめの残高' },
+    { id: 'c1', type: 'expense', date: '2026-12-02', amount: 5000, cat: 'hobby', acct: 'card' },
+    { id: 'c2', type: 'transfer', date: '2026-12-03', amount: 2000, from: 'card', to: 'paypay' }, // PayPayカードからチャージ
+  ];
+  const s = summarize(es, settings, periodOf('2026-12-08', 25), '2026-12-08');
+  assert.equal(s.spent, 1500 + 5000);
+  assert.equal(s.moveIn, 0);
+  const b = balances(es, settings, '2026-12-08');
+  assert.equal(b.by.card, -7000);
+  assert.equal(b.by.paypay, 2000);
+  assert.equal(b.pocket, s.remaining); // 引き落とし前は、お小遣い 計（カードの未払いをふくむ）＝ 今の残り
+  // 口座から引き落とし
+  const es2 = [...es, { id: 'c3', type: 'transfer', date: '2026-12-05', amount: 7000, from: 'bank', to: 'card' }];
+  const s2 = summarize(es2, settings, periodOf('2026-12-08', 25), '2026-12-08');
+  const b2 = balances(es2, settings, '2026-12-08');
+  assert.equal(s2.remaining, s.remaining);
+  assert.equal(b2.by.card, 0);
+  assert.equal(b2.by.bank, 200000 - 7000);
+  assert.equal(b2.pocket - s2.remaining, 7000);
+  assert.equal(b2.total, b.total);
+  // 現金でカード代を払ったときは、お小遣い 計＝今の残りのまま
+  const es3 = [...es, { id: 'c4', type: 'transfer', date: '2026-12-05', amount: 7000, from: 'wallet', to: 'card' }];
+  const s3 = summarize(es3, settings, periodOf('2026-12-08', 25), '2026-12-08');
+  assert.equal(balances(es3, settings, '2026-12-08').pocket, s3.remaining);
+  assert.equal(s3.remaining, s.remaining);
+});
+
+// ---- PayPay の取引履歴 ----
+const PP = `0:32
+取引履歴
+すべて
+PayPay残高
+PayPayカード
+2026年8月
+PayPayポイント
+7pt
+2026年8月30日 20時20分
+付与完了
+ザ めしや
+1,562円
+ザめしや 平城京
+2026年8月30日 20時20分
+残高
+支払い完了
+PayPayポイント
+7pt
+2026年8月30日 17時36分
+付与完了
+近畿日本鉄道 インターネット
+1,540円
+予約・発売サービス
+2026年8月30日 17時36分
+残高
+支払い完了
+PayPayポイント
+7pt
+2026年8月29日 17時31分
+付与完了`;
+const ppWant = (r) => {
+  assert.equal(r.points, 3);
+  assert.deepEqual(r.items.map((x) => [x.kind, x.date, x.time, x.store, x.amount, x.card]), [
+    ['pay', '2026-08-30', '20:20', 'ザ めしや', 1562, false],
+    ['pay', '2026-08-30', '17:36', '近畿日本鉄道 インターネット', 1540, false],
+  ]);
+};
+test('PayPay：1行ずつ読んだとき', () => {
+  assert.ok(looksLikePayPay(PP));
+  ppWant(parsePayPay(PP));
+});
+test('PayPay：店名と金額が同じ行・空白のちがい', () => {
+  const t = PP.replace('ザ めしや\n1,562円', 'ザ めしや 1,562円').replace('近畿日本鉄道 インターネット\n1,540円', '近畿日本鉄道 インターネット 1,540 円').replace(/7pt/g, '7 pt').replace(/日 /g, '日');
+  ppWant(parsePayPay(t));
+});
+test('PayPay：右の列が最後にまとめて出たとき', () => {
+  const t = PP.split('\n').filter((l) => !/円$|pt$/.test(l)).join('\n') + '\n7pt\n1,562円\n7pt\n1,540円\n7pt';
+  ppWant(parsePayPay(t));
+});
+test('PayPay：金額が日時より後ろにずれたとき', () => {
+  const t = PP.replace('ザ めしや\n1,562円\nザめしや 平城京\n2026年8月30日 20時20分\n残高\n支払い完了', 'ザ めしや\nザめしや 平城京\n2026年8月30日 20時20分\n残高\n支払い完了\n1,562円');
+  ppWant(parsePayPay(t));
+});
+test('PayPay：カード払い・チャージ・受け取り・取り消し', () => {
+  const r = parsePayPay(`ローソン
+680円
+2026年9月1日 8時05分
+PayPayカード
+支払い完了
+チャージ
+3,000円
+PayPay銀行
+2026年9月2日 12時00分
+チャージ完了
+山田 太郎
+1,200円
+2026年9月3日 21時10分
+受け取り完了
+セブン-イレブン
+300円
+2026年9月4日 9時00分
+残高
+取り消し済み`);
+  assert.deepEqual(r.items.map((x) => [x.kind, x.store, x.amount, x.card]), [
+    ['pay', 'ローソン', 680, true],
+    ['charge', 'PayPay銀行', 3000, false],
+    ['income', '山田 太郎', 1200, false],
+  ]);
+});
+test('PayPay：レシートは PayPay の履歴とまちがえない', () => {
+  assert.equal(looksLikePayPay('ローソン\n2026年12月9日 12:30\nおにぎり ¥160\n合計 ¥160\nPayPay ¥160'), false);
 });
 
 console.log(`\n${pass} 件 OK${fail ? ` / ${fail} 件 NG` : ''}`);

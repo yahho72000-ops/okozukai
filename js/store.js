@@ -18,7 +18,7 @@ export const state = {
 
 // 設定の足りないところを埋める（前の版のデータもそのまま使えるように）
 function withDefaults(s) {
-  return {
+  const out = {
     shortcutName: DEFAULT_SHORTCUT,
     theme: 'dark',
     accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
@@ -29,6 +29,15 @@ function withDefaults(s) {
     receiptQuick: true,
     ...s,
   };
+  // 0.5.0 でクレジットカードを足した（前の版で使っていた人にも 1 回だけ足す。消したらそのまま）
+  if (!out.cardAdded) {
+    if (Array.isArray(out.accounts) && !out.accounts.some((a) => a?.kind === 'card')) {
+      const id = out.accounts.some((a) => a?.id === 'card') ? 'card2' : 'card';
+      out.accounts = [...out.accounts, { id, name: 'クレジットカード', kind: 'card' }];
+    }
+    out.cardAdded = true;
+  }
+  return out;
 }
 
 // 置き場所・自分のカテゴリを計算のほうに伝える

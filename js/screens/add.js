@@ -1,13 +1,15 @@
 // 記録する：レシート（ショートカット・貼り付け）・手で入れる・臨時収入・チャージ・お金を移す・残高合わせ
 
 import { state, putEntry, deleteEntry, saveLearned, saveSettings } from '../store.js';
-import { PICKABLE, catName, acctName, acctOf, accounts, balances, balanceFix, emoneyPocket } from '../model.js';
+import { PICKABLE, catName, acctName, acctOf, accounts, balances, balanceFix, emoneyPocket, cardAcct } from '../model.js';
 import { parseReceipt } from '../receipt.js';
 import { guessCategory, storeCategory, learn } from '../categorize.js';
 import { esc, yen, toInt, todayYmd, isYmd } from '../util.js';
 import { openSheet, closeSheet, sheetEl, toast, ask, icon } from '../ui.js';
 import { catGrid, acctSeg, markSeg } from './common.js';
 import { storeDraft, editReceipt } from './receipt.js';
+import { looksLikePayPay, parsePayPay } from '../paypay.js';
+import { startImport } from './paypay.js';
 
 // 払うときに最初に選んでおく置き場所（前に使ったもの。なければ電子マネー）
 function defaultPay() {
@@ -25,6 +27,7 @@ const savingsAcct = () => accounts().find((a) => a.kind === 'savings')?.id || nu
 export function render(params = {}) {
   const waiting = params.waiting;
   const em = emoneyPocket();
+  const card = cardAcct();
   return `
   <header class="top"><div class="app-name">記録する</div></header>
 
@@ -33,10 +36,12 @@ export function render(params = {}) {
   <button type="button" class="bigbtn ${waiting ? '' : 'primary'}" data-act="runShortcut">${icon('camera')}<span><b>レシートを撮る</b><span class="small">ショートカットで撮影 → 文字をコピー</span></span></button>
   ${waiting ? '' : `<button type="button" class="bigbtn" data-act="pasteReceipt">${icon('paste')}<span><b>コピーした文字を貼り付ける</b><span class="small">写真アプリの文字認識でコピーしたときも</span></span></button>`}
   <button type="button" class="bigbtn" data-act="openManual">${icon('pen')}<span><b>手で入れる</b><span class="small">レシートなし・ネットで買った・ざっくり金額だけ</span></span></button>
+  <button type="button" class="bigbtn" data-act="openPayPayHelp">${icon('list')}<span><b>PayPayの履歴から入れる</b><span class="small">取引履歴のスクショから、まとめて記録</span></span></button>
 
   <div class="grid2">
     <button type="button" class="bigbtn tile" data-act="openIncome">${icon('coin')}<b>臨時収入</b></button>
     ${em ? `<button type="button" class="bigbtn tile" data-act="openCharge">${icon('card')}<b>${esc(em.name)}にチャージ</b></button>` : ''}
+    ${card ? `<button type="button" class="bigbtn tile" data-act="openCardBill">${icon('card')}<b>カードの引き落とし</b></button>` : ''}
     <button type="button" class="bigbtn tile" data-act="openMove">${icon('swap')}<b>お金を移す</b></button>
     <button type="button" class="bigbtn tile" data-act="openAdjust">${icon('scale')}<b>残高合わせ</b></button>
   </div>
@@ -48,6 +53,16 @@ export function render(params = {}) {
 
 export async function startDraftFromText(text) {
   const today = todayYmd();
+  // PayPay の取引履歴なら、まとめて入れる画面へ
+  if (looksLikePayPay(text)) {
+    const pp = parsePayPay(text);
+    if (pp && (pp.items.length || pp.points)) {
+      closeSheet();
+      startImport(pp);
+      addActions.go('paypay');
+      return;
+    }
+  }
   const r = parseReceipt(text, { today });
   if (!r.items.length && r.total == null) {
     toast('金額が読み取れませんでした。文字を確かめてください');
@@ -98,8 +113,8 @@ export async function startDraftFromText(text) {
 
 function pasteSheet(text = '') {
   openSheet(`
-    <div class="sheet-title">レシートの文字を貼り付け</div>
-    <div class="muted small">下の枠を長押しして「ペースト」。読み取りたいレシートの文字だけにしてください。</div>
+    <div class="sheet-title">文字を貼り付け</div>
+    <div class="muted small">下の枠を長押しして「ペースト」。レシートか、PayPay の取引履歴の文字を入れてください。</div>
     <textarea id="f-raw" rows="9" placeholder="ここに貼り付け">${esc(text)}</textarea>
     <button type="button" class="btn" data-act="parsePasted">読み取る</button>
     <button type="button" class="btn2" data-act="closeSheet">やめる</button>`);
@@ -108,6 +123,9 @@ function pasteSheet(text = '') {
 // ---- 手で入れる・臨時収入・お金を移す・残高合わせ ----
 
 let form = null;
+
+// 直すときに、ここでは変えないもの（PayPay の履歴から入れたときの店名・目印）を残す
+const keep = (b) => ({ ...(b?.store ? { store: b.store } : {}), ...(b?.ext ? { ext: b.ext } : {}) });
 
 const delBtn = (e) => (e ? `<button type="button" class="danger" data-act="deleteEntry" data-id="${esc(e.id)}">この記録を消す</button>` : '');
 
@@ -160,11 +178,11 @@ function moveSheet(e = null, preset = {}) {
   const today = todayYmd();
   const from = e?.from || preset.from || 'wallet';
   const to = e?.to || preset.to || savingsAcct() || accounts().find((a) => a.id !== from)?.id;
-  form = { kind: 'move', id: e?.id || null, createdAt: e?.createdAt, from, to, source: e?.source || 'manual' };
+  form = { kind: 'move', id: e?.id || null, createdAt: e?.createdAt, from, to, source: e?.source || 'manual', bill: !!preset.bill };
   const amount = e ? e.amount : preset.amount || '';
   openSheet(`
     <div class="sheet-title">${esc(e ? '移した記録を直す' : preset.title || 'お金を移す')}</div>
-    <div class="muted small">${esc(preset.note || 'チャージ・貯金に回す・口座からおろす など。使ったお金には数えません。お小遣い（現金・電子マネー）から出した分はこの期間の予算から引き、入れた分は足します。')}</div>
+    <div class="muted small">${esc(preset.note || 'チャージ・貯金に回す・口座からおろす など。使ったお金には数えません。お小遣い（現金・電子マネー）から出した分はこの期間の予算から引き、入れた分は足します。カードの代金を払うのは予算に関係しません。')}</div>
     <div class="field"><span class="lbl">どこから</span>${acctSeg('from', from, 'all')}</div>
     <div class="field"><span class="lbl">どこへ</span>${acctSeg('to', to, 'all')}</div>
     <label class="field"><span class="lbl">金額</span><input id="f-amount" class="amount-in" type="text" inputmode="numeric" placeholder="0" value="${amount}" autocomplete="off"></label>
@@ -186,7 +204,7 @@ function balancesSheet() {
     else used.add(acctOf(e));
   }
   // まだ一度も記録していない置き場所は「はじめの残高」として入れる
-  const fresh = accounts().filter((a) => a.id !== 'wallet' && !used.has(a.id)).map((a) => a.id);
+  const fresh = accounts().filter((a) => a.id !== 'wallet' && a.kind !== 'card' && !used.has(a.id)).map((a) => a.id);
   form = { kind: 'balances', cur: { ...b.by }, fresh };
   const row = (a) => {
     const blank = (first || fresh.includes(a.id)) && a.id !== 'wallet';
@@ -197,7 +215,7 @@ function balancesSheet() {
   openSheet(`
     <div class="sheet-title">${first ? '今のお金を入れる' : '残高を合わせる'}</div>
     <div class="muted small">それぞれの今の実際の金額を入れてください。アプリの数字と違うところは、差を記録して合わせます。現金と電子マネーのあいだの差は「移した」として記録するので、使ったお金は増えません。</div>
-    ${accounts().map(row).join('')}
+    ${accounts().filter((a) => a.kind !== 'card').map(row).join('')}
     <div class="err" id="f-err"></div>
     <button type="button" class="btn sheet-save" data-act="saveBalances">${first ? '保存' : '合わせる'}</button>`);
   const el = sheetEl();
@@ -288,6 +306,36 @@ export const addActions = {
       note: `現金や口座から${em.name}に入れた金額を入れてください。現金からのチャージは予算に関係ありません。口座からのチャージは、お小遣いに足したことになります。`,
     });
   },
+  // カードの代金が口座から引き落とされたとき
+  openCardBill() {
+    const card = cardAcct();
+    if (!card) return moveSheet();
+    const b = balances(state.entries, state.settings, todayYmd());
+    const unpaid = Math.max(0, -(b.by[card.id] || 0));
+    const from = accounts().find((a) => a.id === state.settings.lastBillFrom && a.id !== card.id)?.id || accounts().find((a) => a.kind === 'bank')?.id || 'wallet';
+    moveSheet(null, {
+      title: 'カードの引き落とし',
+      from,
+      to: card.id,
+      amount: unpaid || '',
+      memo: 'カード代',
+      bill: true,
+      note: `カードで使った分は、使ったときにお小遣いから引いてあるので、口座からの引き落としは予算に関係ありません。${unpaid ? `まだ払っていない分は ${yen(unpaid)} です。` : ''}`,
+    });
+  },
+  openPayPayHelp() {
+    openSheet(`
+      <div class="sheet-title">PayPayの履歴から入れる</div>
+      <ol class="steps small">
+        <li>PayPay の「取引履歴」を開いて、スクリーンショットを撮る</li>
+        <li>写真アプリでそのスクショを開き、右下の文字認識ボタン（四角の中に線）を押す</li>
+        <li>「すべてをコピー」を押す</li>
+        <li>FINVAULT に戻って、下のボタンを押す</li>
+      </ol>
+      <div class="muted small">1枚に写っている取引をまとめて読み取ります。前に入れたものは「記録ずみ」になるので、同じ画面をもう一度読んでも二重になりません。ポイントの付与は記録しません。</div>
+      <button type="button" class="btn" data-act="pasteReceipt">${icon('paste')}<span>コピーした文字を貼り付ける</span></button>
+      <button type="button" class="btn2" data-act="closeSheet">やめる</button>`);
+  },
   // 前の期間の余りを貯金に回す（ホームのまとめから）
   openSaveLeftover(ds) {
     moveSheet(null, {
@@ -333,6 +381,7 @@ export const addActions = {
       cat: form.cat,
       ...(memo ? { memo, items: [{ name: memo, price: r.amount, cat: form.cat }] } : {}),
       ...(form.acct !== 'wallet' ? { acct: form.acct } : {}),
+      ...keep(before),
       source: form.source,
     });
     state.lastCat = form.cat;
@@ -352,6 +401,7 @@ export const addActions = {
     const entry = await putEntry({
       id: form.id || undefined, createdAt: form.createdAt, type: 'income', date: r.date, amount: r.amount, memo, source: form.source,
       ...(form.acct !== 'wallet' ? { acct: form.acct } : {}),
+      ...keep(before),
     });
     saved(entry, before, `${acctName(form.acct)}に ${yen(r.amount)} を記録しました`);
   },
@@ -364,8 +414,12 @@ export const addActions = {
     const before = form.id ? state.entries.find((x) => x.id === form.id) : null;
     const entry = await putEntry({
       id: form.id || undefined, createdAt: form.createdAt, type: 'transfer', date: r.date, amount: r.amount, from: form.from, to: form.to,
-      ...(memo ? { memo } : {}), source: form.source,
+      ...(memo ? { memo } : {}), source: form.source, ...keep(before),
     });
+    if (form.bill && state.settings.lastBillFrom !== form.from) {
+      state.settings.lastBillFrom = form.from;
+      saveSettings();
+    }
     saved(entry, before, `${acctName(form.from)} → ${acctName(form.to)} ${yen(r.amount)} を記録しました`);
   },
 

@@ -6,6 +6,7 @@ import { closeSheet, toast, icon } from './ui.js';
 import * as home from './screens/home.js';
 import * as add from './screens/add.js';
 import * as receipt from './screens/receipt.js';
+import * as paypay from './screens/paypay.js';
 import * as history from './screens/history.js';
 import * as settings from './screens/settings.js';
 
@@ -14,6 +15,7 @@ const SCREENS = {
   home: { render: home.render, mount: home.mount },
   add: { render: add.render },
   receipt: { render: receipt.render, mount: receipt.mount },
+  paypay: { render: paypay.render },
   history: { render: history.render, mount: history.mount },
   settings: { render: settings.renderSettings },
   help: { render: settings.renderHelp },
@@ -42,7 +44,7 @@ function render() {
 
 function renderNav(name) {
   const bar = document.getElementById('tabbar');
-  const show = !!state.settings && name !== 'setup' && name !== 'receipt';
+  const show = !!state.settings && name !== 'setup' && name !== 'receipt' && name !== 'paypay';
   document.body.classList.toggle('has-nav', show);
   if (!show) {
     bar.innerHTML = '';
@@ -76,7 +78,7 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0b0b' : '#f6f5f2');
 }
 
-for (const m of [add.addActions, receipt.receiptActions, settings.settingsActions, home.homeActions]) {
+for (const m of [add.addActions, receipt.receiptActions, paypay.paypayActions, settings.settingsActions, home.homeActions]) {
   m.go = go;
   m.rerender = rerender;
 }
@@ -85,6 +87,7 @@ settings.settingsActions.applyTheme = applyTheme;
 const actions = {
   ...add.addActions,
   ...receipt.receiptActions,
+  ...paypay.paypayActions,
   ...settings.settingsActions,
   ...home.homeActions,
   closeSheet,

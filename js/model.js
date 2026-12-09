@@ -48,13 +48,14 @@ export const isCat = (id) => CAT_MAP.has(id);
 
 // ---- お金の置き場所 ----
 
-export const KINDS = { pocket: 'お小遣い', bank: '口座', savings: '貯金' };
+export const KINDS = { pocket: 'お小遣い', card: 'カード', bank: '口座', savings: '貯金' };
 export const DEFAULT_ACCOUNTS = [
   { id: 'wallet', name: '現金', kind: 'pocket' },
   { id: 'paypay', name: 'PayPay', kind: 'pocket' },
   { id: 'bank', name: '口座1', kind: 'bank' },
   { id: 'bank2', name: '口座2', kind: 'bank' },
   { id: 'savings', name: '貯金', kind: 'savings' },
+  { id: 'card', name: 'クレジットカード', kind: 'card' },
 ];
 export const isAcctId = (id) => typeof id === 'string' && /^[a-z][a-z0-9]{0,23}$/.test(id);
 
@@ -78,14 +79,20 @@ export function setAccounts(list) {
 export const accounts = () => ACCTS;
 export const acctName = (id) => ACCT_MAP.get(id)?.name || '（消した置き場所）';
 export const isPocket = (id) => ACCT_MAP.get(id)?.kind === 'pocket';
+export const isCard = (id) => ACCT_MAP.get(id)?.kind === 'card';
+// お小遣いの予算で数える置き場所：お小遣い（現金・電子マネー）とカード
+// カードは使ったときにお小遣いから引き、残高はマイナス（まだ払っていない分）になる。
+// 口座からの引き落とし（口座 → カード）は、予算には関係しない
+export const inBudget = (id) => isPocket(id) || isCard(id);
+export const cardAcct = () => ACCTS.find((a) => a.kind === 'card') || null;
 export const acctOf = (e) => e.acct || 'wallet';
 // チャージ先（現金でない、お小遣いの置き場所）
 export const emoneyPocket = () => ACCTS.find((a) => a.kind === 'pocket' && a.id !== 'wallet') || null;
 
 const isAdj = (e) => e.source === 'adjust' || e.source === 'start';
-const pocketEntry = (e) => e.type !== 'transfer' && isPocket(acctOf(e));
-const movesIn = (e) => e.type === 'transfer' && isPocket(e.to) && !isPocket(e.from);
-const movesOut = (e) => e.type === 'transfer' && isPocket(e.from) && !isPocket(e.to);
+const pocketEntry = (e) => e.type !== 'transfer' && inBudget(acctOf(e));
+const movesIn = (e) => e.type === 'transfer' && isPocket(e.to) && !inBudget(e.from);
+const movesOut = (e) => e.type === 'transfer' && isPocket(e.from) && !inBudget(e.to);
 
 // ---- 期間 ----
 
@@ -247,7 +254,7 @@ export function balancesAt(entries, settings, day) {
     }
   }
   // 使い始めた期間より前の日付は、お小遣いの置き場所では数えない（予算と同じ）
-  const counts = (id, date) => !isPocket(id) || !start || date >= start;
+  const counts = (id, date) => !inBudget(id) || !start || date >= start;
   for (const e of entries) {
     if (e.date > day) continue;
     if (e.type === 'transfer') {
@@ -262,7 +269,7 @@ export function balancesAt(entries, settings, day) {
   let total = 0;
   for (const [id, v] of Object.entries(by)) {
     total += v;
-    if (isPocket(id)) pocket += v;
+    if (inBudget(id)) pocket += v;
   }
   return { by, pocket, total };
 }

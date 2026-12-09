@@ -310,3 +310,21 @@ body.has-nav #app { padding-bottom: calc(env(safe-area-inset-bottom) + 88px); }
 .row-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .row-add .btn3 { width: auto; min-height: 48px; padding: 0 18px; }
 .erow > .ic { color: var(--sub); width: 18px; height: 18px; }
+
+/* PayPay の履歴から入れる */
+.pp-lead { margin: 2px 2px 10px; }
+.pplist { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.pprow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.pprow.off .pp-main, .pprow.off .pp-r b { opacity: .55; }
+.ppcheck { width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--line2); background: transparent; color: var(--btn-tx); display: grid; place-items: center; padding: 0; }
+.ppcheck.on { background: var(--btn-bg); border-color: var(--btn-bg); }
+.ppcheck svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 3; fill: none; }
+.ppcheck:disabled { opacity: .4; }
+.pp-t { font-weight: 700; overflow-wrap: anywhere; }
+.pp-s { font-size: .8rem; color: var(--sub); margin-top: 2px; }
+.pp-note { font-size: .78rem; color: var(--accent); margin-top: 2px; }
+.pp-r { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pp-r .inc { color: var(--good-tx); }
+.pp-r .catchip { min-height: 36px; font-size: .82rem; }
+.money-note { padding: 6px 2px 0; line-height: 1.5; }
+.grid2 > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }

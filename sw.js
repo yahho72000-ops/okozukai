@@ -3,7 +3,7 @@
 // つながらない・遅いときだけ保存しておいた中身を使う。
 // ファイルを増やしたら FILES に足して VERSION を上げる。
 
-const VERSION = 'finvault-0.4.0';
+const VERSION = 'finvault-0.5.0';
 const WAIT_MS = 4000; // これより遅ければ保存分で先に開く
 
 const FILES = [
@@ -21,6 +21,7 @@ const FILES = [
   './js/store.js',
   './js/model.js',
   './js/receipt.js',
+  './js/paypay.js',
   './js/categorize.js',
   './js/charts.js',
   './js/ui.js',
@@ -28,6 +29,7 @@ const FILES = [
   './js/screens/home.js',
   './js/screens/add.js',
   './js/screens/receipt.js',
+  './js/screens/paypay.js',
   './js/screens/history.js',
   './js/screens/settings.js',
 ];
