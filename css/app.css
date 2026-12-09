@@ -77,6 +77,7 @@ button:disabled { opacity: .35; cursor: default; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .hint { background: var(--card); border: 1px dashed var(--line2); color: var(--sub); border-radius: 14px; padding: 10px 12px; font-size: .84rem; }
 .empty { color: var(--sub); text-align: center; padding: 28px 0; }
 .alert { background: var(--r-bg); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
@@ -108,6 +109,9 @@ button:disabled { opacity: .35; cursor: default; }
 .bigbtn.primary .ic { color: var(--btn-tx); }
 .bigbtn.small-big { min-height: 64px; padding: 12px 14px; }
 .bigbtn.small-big .ic { width: 24px; height: 24px; }
+.bigbtn.tile { flex-direction: column; justify-content: center; text-align: center; gap: 6px; padding: 12px 4px; min-height: 84px; }
+.bigbtn.tile .ic { width: 26px; height: 26px; }
+.bigbtn.tile b { font-size: .9rem; white-space: nowrap; }
 
 /* 選択（セグメント） */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
@@ -198,6 +202,16 @@ details.tbl td, .toptbl td { padding: 7px 0; border-bottom: 1px solid var(--line
 .erow-s { font-size: .76rem; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .erow-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .erow-amt.inc { color: var(--good-tx); }
+.erow-amt.mv { color: var(--sub); font-weight: 600; }
+
+/* お金の全体 */
+.money { display: flex; flex-direction: column; }
+.money-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.money-row b { font-size: 1.05rem; }
+.money-row.total { border-bottom: none; padding-top: 10px; }
+.money-row.total span { font-weight: 700; }
+.money-row.total b { font-size: 1.3rem; }
+.money + .btn3 { margin-top: 4px; min-height: 44px; font-size: .92rem; }
 .day { display: flex; flex-direction: column; gap: 6px; }
 .day-h { display: flex; justify-content: space-between; font-size: .82rem; font-weight: 700; padding: 4px 4px 0; }
 

@@ -114,7 +114,8 @@ const actions = {
   openEntry(ds) {
     const e = state.entries.find((x) => x.id === ds.id);
     if (!e) return;
-    if (e.type === 'income') add.addActions.editIncome(e);
+    if (e.type === 'transfer') add.addActions.editMove(e);
+    else if (e.type === 'income') add.addActions.editIncome(e);
     else if (e.source === 'receipt' || (e.items && e.items.length > 1)) {
       receipt.editReceipt(e);
       go('receipt');

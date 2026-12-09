@@ -77,6 +77,7 @@ const P = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   chevL: '<path d="M15 5l-7 7 7 7"/>',
   chevR: '<path d="M9 5l7 7-7 7"/>',
+  swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 

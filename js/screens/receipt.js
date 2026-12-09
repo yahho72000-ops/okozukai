@@ -5,7 +5,7 @@ import { PICKABLE, catName } from '../model.js';
 import { learn, guessCategory } from '../categorize.js';
 import { esc, yen, toInt, todayYmd, isYmd } from '../util.js';
 import { openSheet, closeSheet, toast, ask, icon } from '../ui.js';
-import { hdr, catGrid } from './common.js';
+import { hdr, catGrid, acctSeg } from './common.js';
 
 const sumItems = (d) => d.items.reduce((s, x) => s + (Number.isInteger(x.price) ? x.price : 0), 0);
 
@@ -45,6 +45,7 @@ export function render() {
   <section class="card">
     <label class="field"><span class="lbl">お店</span><input type="text" data-df="store" value="${esc(d.store)}" maxlength="40" placeholder="（わからなければ空でOK）"></label>
     <label class="field"><span class="lbl">日付</span><input type="date" data-df="date" value="${esc(d.date)}" max="${todayYmd()}"></label>
+    <div class="field"><span class="lbl">どこから払った？</span>${acctSeg('draft', d.acct || 'wallet', d.acct === 'savings' ? ['wallet', 'bank', 'savings'] : ['wallet', 'bank'])}</div>
   </section>
   ${d.taxExcluded ? '<div class="hint">税抜きの金額だったので、合計（税込）に合わせて割り振りました。</div>' : ''}
   ${(d.warnings || []).filter((w) => !w.startsWith('品目の合計')).map((w) => `<div class="hint">${esc(w)}</div>`).join('')}
@@ -190,6 +191,7 @@ export const receiptActions = {
       amount,
       ...(store ? { store } : {}),
       items,
+      ...(d.acct && d.acct !== 'wallet' ? { acct: d.acct } : {}),
       source: 'receipt',
     });
     state.learned = learn(state.learned, { store, items });
@@ -210,6 +212,7 @@ export const receiptActions = {
 export function editReceipt(e) {
   state.draft = {
     id: e.id,
+    acct: e.acct || 'wallet',
     store: e.store || '',
     date: e.date,
     items: (e.items || [{ name: e.memo || catName(e.cat), price: e.amount, cat: e.cat || 'other' }]).map((it) => ({ ...it, catTouched: true })),

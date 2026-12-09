@@ -2,7 +2,9 @@
 //
 // ・「期間」＝ お小遣いをもらう日から、次にもらう日の前の日まで
 // ・予算 ＝ その期間のお小遣い ＋ 臨時収入 ＋ 前の期間からの繰り越し（設定でオン／オフ）
-// ・記録は 3 種類：支出（expense）・臨時収入（income）。残高合わせは支出「不明」か収入として入る
+// ・記録は 3 種類：支出（expense）・収入（income）・お金を移す（transfer）。残高合わせは支出「不明」か収入として入る
+// ・お金の置き場所は 財布（お小遣い）・口座・貯金。支出と収入は acct（なければ財布）、移すは from → to
+// ・予算と残り・グラフは財布（お小遣い）の分だけで数える。財布から貯金に移すと、その期間の予算から引く
 
 import { addDays, diffDays, parseYmd, ymd } from './util.js';
 
@@ -24,6 +26,19 @@ export const catName = (id) => (CAT_MAP.get(id) || CAT_MAP.get('other')).name;
 export const isCat = (id) => CAT_MAP.has(id);
 // 選ぶときに出すもの（「不明」は残高合わせ専用なので出さない）
 export const PICKABLE = CATS.filter((c) => c.id !== 'unknown');
+
+// ---- お金の置き場所 ----
+
+export const ACCOUNTS = [
+  { id: 'wallet', name: '財布', note: 'お小遣い（現金＋電子マネー）' },
+  { id: 'bank', name: '口座', note: '' },
+  { id: 'savings', name: '貯金', note: '' },
+];
+const ACCT_MAP = new Map(ACCOUNTS.map((a) => [a.id, a]));
+export const isAcct = (id) => ACCT_MAP.has(id);
+export const acctName = (id) => (ACCT_MAP.get(id) || ACCT_MAP.get('wallet')).name;
+export const acctOf = (e) => e.acct || 'wallet';
+const inWallet = (e) => e.type !== 'transfer' && acctOf(e) === 'wallet';
 
 // ---- 期間 ----
 
@@ -81,11 +96,21 @@ const sumBy = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
 
 function periodTotals(entries, p) {
   const es = entries.filter((e) => inPeriod(e.date, p));
+  const w = es.filter(inWallet);
+  const moves = es.filter((e) => e.type === 'transfer');
   return {
     es,
-    spent: sumBy(es.filter((e) => e.type === 'expense'), (e) => e.amount),
-    income: sumBy(es.filter((e) => e.type === 'income'), (e) => e.amount),
+    spent: sumBy(w.filter((e) => e.type === 'expense'), (e) => e.amount),
+    income: sumBy(w.filter((e) => e.type === 'income'), (e) => e.amount),
+    moveIn: sumBy(moves.filter((e) => e.to === 'wallet'), (e) => e.amount),
+    moveOut: sumBy(moves.filter((e) => e.from === 'wallet'), (e) => e.amount),
   };
+}
+
+// 繰り越しを数えない、その期間だけの余り
+function leftover(entries, settings, q) {
+  const t = periodTotals(entries, q);
+  return allowanceFor(settings, q) + t.income + t.moveIn - t.moveOut - t.spent;
 }
 
 // 前の期間からの繰り越し（使い始めた期間から順に足していく）
@@ -95,25 +120,41 @@ export function carryInto(entries, settings, p) {
   let carry = 0;
   let guard = 0;
   while (q.start < p.start && guard++ < 600) {
-    const t = periodTotals(entries, q);
-    carry += allowanceFor(settings, q) + t.income - t.spent;
+    carry += leftover(entries, settings, q);
     q = nextPeriod(q, settings.payday);
   }
   return carry;
 }
 
+// 「余りは貯金に回す」のとき、終わった期間の余り（プラスの分だけ）を貯金に足す
+export function autoSaved(entries, settings, today) {
+  if (settings.carryover || !settings.startDate) return 0;
+  const cur = periodOf(today, settings.payday);
+  let q = periodOf(settings.startDate, settings.payday);
+  let total = 0;
+  let guard = 0;
+  while (q.start < cur.start && guard++ < 600) {
+    total += Math.max(0, leftover(entries, settings, q));
+    q = nextPeriod(q, settings.payday);
+  }
+  return total;
+}
+
 // 期間のまとめ（ホーム・振り返りで使う）
 export function summarize(entries, settings, p, today) {
-  const { es, spent, income } = periodTotals(entries, p);
+  const { es, spent, income, moveIn, moveOut } = periodTotals(entries, p);
   const allowance = allowanceFor(settings, p);
   const carry = carryInto(entries, settings, p);
-  const budget = allowance + carry + income;
+  const budget = allowance + carry + income + moveIn - moveOut;
   const remaining = budget - spent;
+  const wes = es.filter(inWallet);
+  // 口座・貯金から払った分（残高合わせはのぞく）
+  const otherSpent = sumBy(es.filter((e) => e.type === 'expense' && !inWallet(e) && e.source !== 'adjust' && e.source !== 'start'), (e) => e.amount);
 
   // 使い始める前に使った分（最初の設定で入れたもの）は、何に使ったかわからないのでカテゴリ別には出さない
-  const startSpent = sumBy(es.filter((e) => e.type === 'expense' && e.source === 'start'), (e) => e.amount);
+  const startSpent = sumBy(wes.filter((e) => e.type === 'expense' && e.source === 'start'), (e) => e.amount);
   const cat = new Map();
-  for (const e of es) {
+  for (const e of wes) {
     if (e.source === 'start') continue;
     for (const x of catBreakdown(e)) cat.set(x.cat, (cat.get(x.cat) || 0) + x.amount);
   }
@@ -129,7 +170,7 @@ export function summarize(entries, settings, p, today) {
   if (lastDay) {
     let cum = 0;
     for (let d = p.start; d <= lastDay; d = addDays(d, 1)) {
-      const day = sumBy(es.filter((e) => e.type === 'expense' && e.date === d), (e) => e.amount);
+      const day = sumBy(wes.filter((e) => e.type === 'expense' && e.date === d), (e) => e.amount);
       cum += day;
       daily.push({ date: d, day, cum });
     }
@@ -144,11 +185,31 @@ export function summarize(entries, settings, p, today) {
   else if (current && spentFrac > elapsedFrac + 0.1) status = 'warn';
 
   return {
-    period: p, current, allowance, carry, income, spent, budget, remaining,
+    period: p, current, allowance, carry, income, moveIn, moveOut, otherSpent, spent, budget, remaining,
     byCat, startSpent, daily, elapsedDays, daysLeft, elapsedFrac, spentFrac, status,
     perDay: current && daysLeft > 0 ? Math.floor(Math.max(0, remaining) / daysLeft) : 0,
     entries: es,
   };
+}
+
+// 財布・口座・貯金それぞれの今の金額
+// 財布は今の期間の残り。口座と貯金は、これまでの記録を全部足し引きしたもの
+export function balances(entries, settings, today) {
+  const wallet = summarize(entries, settings, periodOf(today, settings.payday), today).remaining;
+  const other = { bank: 0, savings: 0 };
+  for (const e of entries) {
+    if (e.date > today) continue;
+    if (e.type === 'transfer') {
+      if (e.from in other) other[e.from] -= e.amount;
+      if (e.to in other) other[e.to] += e.amount;
+      continue;
+    }
+    const a = acctOf(e);
+    if (a in other) other[a] += e.type === 'income' ? e.amount : -e.amount;
+  }
+  const saved = autoSaved(entries, settings, today);
+  other.savings += saved;
+  return { wallet, bank: other.bank, savings: other.savings, autoSaved: saved, total: wallet + other.bank + other.savings };
 }
 
 // よく買ったもの（品目名ごと：回数と合計）
@@ -175,20 +236,23 @@ export const itemKey = (name) => String(name || '').normalize('NFKC').replace(/\
 
 // 残高合わせ：アプリの残りと、実際の手持ちの差を記録にする
 // 戻り値：入れる記録（差がなければ null）
-export function adjustEntry(remaining, actual, date, memo = '残高合わせ', source = 'adjust') {
+export function adjustEntry(remaining, actual, date, memo = '残高合わせ', source = 'adjust', acct = 'wallet') {
   const diff = remaining - actual;
   if (diff === 0) return null;
-  if (diff > 0) return { type: 'expense', date, amount: diff, cat: 'unknown', memo, source };
-  return { type: 'income', date, amount: -diff, memo, source };
+  const where = acct !== 'wallet' ? { acct } : {};
+  if (diff > 0) return { type: 'expense', date, amount: diff, cat: 'unknown', memo, source, ...where };
+  return { type: 'income', date, amount: -diff, memo, source, ...where };
 }
 
 // 記録の形を確かめる（バックアップの読み込み・保存の前）
 export function validEntry(e) {
   if (!e || typeof e !== 'object') return false;
-  if (e.type !== 'expense' && e.type !== 'income') return false;
+  if (e.type !== 'expense' && e.type !== 'income' && e.type !== 'transfer') return false;
   if (typeof e.id !== 'string' || !e.id) return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) return false;
-  if (!Number.isInteger(e.amount) || Math.abs(e.amount) > 10_000_000) return false;
+  if (!Number.isInteger(e.amount) || Math.abs(e.amount) > 100_000_000) return false;
+  if (e.type === 'transfer') return isAcct(e.from) && isAcct(e.to) && e.from !== e.to && e.amount > 0;
+  if (e.acct !== undefined && !isAcct(e.acct)) return false;
   if (e.items !== undefined) {
     if (!Array.isArray(e.items) || e.items.length > 300) return false;
     for (const it of e.items) {

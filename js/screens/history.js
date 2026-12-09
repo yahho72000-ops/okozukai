@@ -1,7 +1,7 @@
 // 履歴・振り返り：期間ごとの記録・カテゴリ別・よく買ったもの
 
 import { state } from '../store.js';
-import { periodOf, prevPeriod, nextPeriod, summarize, topItems, catName, catBreakdown } from '../model.js';
+import { periodOf, prevPeriod, nextPeriod, summarize, topItems, catName, catBreakdown, acctOf } from '../model.js';
 import { esc, yen, md, mdw, todayYmd } from '../util.js';
 import { catBarsHtml } from '../charts.js';
 import { icon } from '../ui.js';
@@ -35,7 +35,7 @@ function grouped(entries) {
 function catRows(entries, cat) {
   const rows = [];
   for (const e of [...entries].sort(byDateDesc)) {
-    if (e.type !== 'expense') continue;
+    if (e.type !== 'expense' || acctOf(e) !== 'wallet') continue;
     if (Array.isArray(e.items) && e.items.length) {
       for (const it of e.items) if (it.cat === cat) rows.push({ e, name: it.name, price: it.price });
     } else if (catBreakdown(e).some((x) => x.cat === cat)) rows.push({ e, name: entryTitle(e), price: e.amount });
@@ -72,6 +72,7 @@ export function render(params = {}) {
       <div><div class="lbl">予算</div><div class="kpi">${yen(s.budget)}</div></div>
       <div><div class="lbl">${s.current ? '残り' : '余り'}</div><div class="kpi ${s.remaining < 0 ? 'neg' : ''}">${yen(s.remaining)}</div></div>
     </div>
+    ${s.otherSpent || s.moveOut ? `<div class="muted small">${[s.otherSpent ? `このほか口座などから払った ${yen(s.otherSpent)}` : '', s.moveOut ? `財布から移した ${yen(s.moveOut)}（予算から引いています）` : ''].filter(Boolean).map(esc).join('<br>')}</div>` : ''}
   </section>
 
   ${cat

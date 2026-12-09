@@ -1,7 +1,7 @@
 // 計算とレシート読み取りのテスト： node tests/run.mjs
 
 import assert from 'node:assert/strict';
-import { periodOf, summarize, allowanceFor, adjustEntry, topItems, validEntry, catBreakdown } from '../js/model.js';
+import { periodOf, summarize, allowanceFor, adjustEntry, topItems, validEntry, catBreakdown, balances } from '../js/model.js';
 import { parseReceipt, splitPrice, findDate } from '../js/receipt.js';
 import { guessCategory, learn } from '../js/categorize.js';
 import { toInt, yen, yenShort } from '../js/util.js';
@@ -91,6 +91,69 @@ test('繰り越し', () => {
   const s2 = summarize(entries, { ...settings, carryover: false }, p, '2026-12-26');
   assert.equal(s2.carry, 0);
   assert.equal(s2.remaining, 29300);
+});
+test('口座から払った分・お金を移した分', () => {
+  const p = periodOf('2026-12-08', 25);
+  const es = [
+    ...entries,
+    { id: 'k1', type: 'expense', date: '2026-12-05', amount: 8000, cat: 'food', acct: 'bank' },
+    { id: 'k2', type: 'transfer', date: '2026-12-06', amount: 3000, from: 'wallet', to: 'savings' },
+    { id: 'k3', type: 'transfer', date: '2026-12-07', amount: 1000, from: 'bank', to: 'wallet' },
+  ];
+  const s = summarize(es, settings, p, '2026-12-08');
+  // 口座から払った分は、お小遣いの予算・カテゴリ・グラフには入らない
+  assert.equal(s.spent, 1500);
+  assert.equal(s.otherSpent, 8000);
+  assert.deepEqual(s.byCat.map((x) => x.id), ['food', 'drink', 'snack']);
+  assert.equal(s.byCat[0].amount, 1000);
+  assert.equal(s.daily.at(-1).cum, 1500);
+  // 財布から出した分は予算から引き、入れた分は足す
+  assert.equal(s.moveOut, 3000);
+  assert.equal(s.moveIn, 1000);
+  assert.equal(s.budget, 35000 - 3000 + 1000);
+  assert.equal(s.remaining, 33500 - 2000);
+  // 次の期間への繰り越しも同じ
+  const s2 = summarize(es, settings, periodOf('2026-12-26', 25), '2026-12-26');
+  assert.equal(s2.carry, 31500);
+});
+test('財布・口座・貯金の金額', () => {
+  const es = [
+    ...entries,
+    { id: 'b0', type: 'income', date: '2026-12-01', amount: 200000, acct: 'bank', source: 'start', memo: 'はじめの残高' },
+    { id: 's0', type: 'income', date: '2026-12-01', amount: 500000, acct: 'savings', source: 'start', memo: 'はじめの残高' },
+    { id: 'k1', type: 'expense', date: '2026-12-05', amount: 8000, cat: 'food', acct: 'bank' },
+    { id: 'k2', type: 'transfer', date: '2026-12-06', amount: 3000, from: 'wallet', to: 'savings' },
+    { id: 'k3', type: 'transfer', date: '2026-12-07', amount: 10000, from: 'bank', to: 'savings' },
+  ];
+  const b = balances(es, settings, '2026-12-08');
+  assert.equal(b.wallet, 33500 - 3000);
+  assert.equal(b.bank, 200000 - 8000 - 10000);
+  assert.equal(b.savings, 500000 + 3000 + 10000);
+  assert.equal(b.total, b.wallet + b.bank + b.savings);
+  // 先の日付の記録はまだ数えない
+  assert.equal(balances([...es, { id: 'f', type: 'expense', date: '2026-12-20', amount: 1, cat: 'food', acct: 'bank' }], settings, '2026-12-08').bank, b.bank);
+});
+test('余りを貯金に回す（繰り越さない）', () => {
+  const st = { ...settings, carryover: false };
+  const b = balances(entries, st, '2026-12-26');
+  // 11/25〜12/24 の余り 33,500 が貯金へ。財布は新しい期間のお小遣いから
+  assert.equal(b.autoSaved, 33500);
+  assert.equal(b.savings, 33500);
+  assert.equal(b.wallet, 30000 - 700);
+  // 繰り越すときは貯金に回さない
+  assert.equal(balances(entries, settings, '2026-12-26').autoSaved, 0);
+  // 使いすぎた期間はマイナスを貯金から引かない
+  const over = [...entries, { id: 'o', type: 'expense', date: '2026-12-10', amount: 40000, cat: 'hobby' }];
+  assert.equal(balances(over, st, '2026-12-26').autoSaved, 0);
+});
+test('口座の残高合わせ・移すの記録の形', () => {
+  assert.deepEqual(adjustEntry(10000, 9000, '2026-12-08', '残高合わせ', 'adjust', 'bank'), { type: 'expense', date: '2026-12-08', amount: 1000, cat: 'unknown', memo: '残高合わせ', source: 'adjust', acct: 'bank' });
+  assert.equal(adjustEntry(10000, 12000, '2026-12-08', 'x', 'adjust', 'wallet').acct, undefined);
+  assert.equal(validEntry({ id: 'm', type: 'transfer', date: '2026-12-08', amount: 100, from: 'wallet', to: 'savings' }), true);
+  assert.equal(validEntry({ id: 'm', type: 'transfer', date: '2026-12-08', amount: 100, from: 'wallet', to: 'wallet' }), false);
+  assert.equal(validEntry({ id: 'm', type: 'transfer', date: '2026-12-08', amount: 0, from: 'wallet', to: 'bank' }), false);
+  assert.equal(validEntry({ id: 'm', type: 'expense', date: '2026-12-08', amount: 100, cat: 'food', acct: 'card' }), false);
+  assert.equal(validEntry({ id: 'm', type: 'income', date: '2026-12-08', amount: 30_000_000, acct: 'savings' }), true);
 });
 test('使い始める前の分はカテゴリ別に出さない', () => {
   const p = periodOf('2026-12-08', 25);

@@ -26,8 +26,11 @@ export function renderSetup() {
   <section class="card stack">
     <label class="field"><span class="lbl">毎月のお小遣い</span><input id="s-amount" class="amount-in" type="text" inputmode="numeric" placeholder="30000" autocomplete="off"></label>
     <label class="field"><span class="lbl">もらう日</span><select id="s-payday">${paydayOptions(25)}</select></label>
-    <label class="field"><span class="lbl">今の残り（財布の現金＋電子マネーのお小遣い分）</span><input id="s-now" class="amount-in" type="text" inputmode="numeric" placeholder="わからなければ空でOK" autocomplete="off"></label>
-    <div class="field"><span class="lbl">余ったお金は</span>${seg('carryover', [['yes', '次の期間に繰り越す'], ['no', '繰り越さない']], setupForm.carryover)}</div>
+    <label class="field"><span class="lbl">財布の今の残り（現金＋電子マネーのお小遣い分）</span><input id="s-now" class="amount-in" type="text" inputmode="numeric" placeholder="わからなければ空でOK" autocomplete="off"></label>
+    <div class="field"><span class="lbl">余ったお小遣いは</span>${seg('carryover', [['yes', '次の期間に繰り越す'], ['no', '貯金に回す']], setupForm.carryover)}</div>
+    <div class="sec"><span>ほかのお金（なくてもOK）</span></div>
+    <label class="field"><span class="lbl">口座の残高</span><input id="s-bank" class="amount-in" type="text" inputmode="numeric" placeholder="空でOK" autocomplete="off"></label>
+    <label class="field"><span class="lbl">貯金</span><input id="s-savings" class="amount-in" type="text" inputmode="numeric" placeholder="空でOK" autocomplete="off"></label>
     <div class="err" id="s-err"></div>
     <button type="button" class="btn" data-act="finishSetup">はじめる</button>
   </section>
@@ -53,7 +56,8 @@ export function renderSettings() {
     <label class="field"><span class="lbl">もらう日</span><select id="st-payday">${paydayOptions(st.payday)}</select></label>
     <div class="err" id="st-err"></div>
     <button type="button" class="btn3" data-act="saveAllowance">お小遣いの設定を保存</button>
-    <div class="field"><span class="lbl">余ったお金は</span>${seg('carry', [['yes', '繰り越す'], ['no', '繰り越さない']], st.carryover ? 'yes' : 'no')}</div>
+    <div class="field"><span class="lbl">余ったお小遣いは</span>${seg('carry', [['yes', '次の期間に繰り越す'], ['no', '貯金に回す']], st.carryover ? 'yes' : 'no')}</div>
+    <div class="muted small">「貯金に回す」にすると、期間が終わったときの残りを自動で貯金に移します。</div>
   </section>
 
   <div class="sec"><span>レシート</span></div>
@@ -143,7 +147,7 @@ export const settingsActions = {
     else if (ds.name === 'carry') {
       state.settings.carryover = ds.v === 'yes';
       saveSettings();
-      toast(ds.v === 'yes' ? '余りを繰り越します' : '余りは繰り越しません');
+      toast(ds.v === 'yes' ? '余りを次の期間に繰り越します' : '期間が終わったら、余りを貯金に回します');
     } else if (ds.name === 'theme') {
       state.settings.theme = ds.v;
       saveSettings();
@@ -164,7 +168,15 @@ export const settingsActions = {
     const payday = parseInt(v('s-payday'), 10);
     const nowRaw = v('s-now').trim();
     const now = nowRaw ? toInt(nowRaw) : null;
-    if (nowRaw && (!Number.isInteger(now) || now < 0)) return err('s-err', '今の残りは数字で入れてください（わからなければ空でOK）');
+    if (nowRaw && (!Number.isInteger(now) || now < 0)) return err('s-err', '財布の残りは数字で入れてください（わからなければ空でOK）');
+    const others = {};
+    for (const id of ['bank', 'savings']) {
+      const raw = v(`s-${id}`).trim();
+      if (!raw) continue;
+      const n = toInt(raw);
+      if (!Number.isInteger(n) || n < 0 || n >= 100_000_000) return err('s-err', `${id === 'bank' ? '口座' : '貯金'}の金額は数字で入れてください（なければ空でOK）`);
+      others[id] = n;
+    }
     const today = todayYmd();
     const p = periodOf(today, payday);
     state.settings = {
@@ -174,11 +186,16 @@ export const settingsActions = {
       allowanceHistory: [{ from: p.start, amount }],
       shortcutName: DEFAULT_SHORTCUT,
       theme: 'dark',
+      acctSetup: Object.keys(others).length > 0,
     };
     await saveSettings();
     if (now != null) {
       const s = summarize(state.entries, state.settings, p, today);
       const e = adjustEntry(s.remaining, now, p.start, now < s.remaining ? 'はじめる前に使った分' : 'はじめの残高合わせ', 'start');
+      if (e) await putEntry(e);
+    }
+    for (const [id, n] of Object.entries(others)) {
+      const e = adjustEntry(0, n, today, 'はじめの残高', 'start', id);
       if (e) await putEntry(e);
     }
     settingsActions.go('home');
