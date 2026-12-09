@@ -1,7 +1,7 @@
 // 画面で共通の部品
 
 import { esc, yen, mdw } from '../util.js';
-import { catName, mainCats, acctName, acctOf, ACCOUNTS } from '../model.js';
+import { catName, mainCats, acctName, acctOf, accounts } from '../model.js';
 import { icon } from '../ui.js';
 
 export function hdr(title, back = 'back', right = '') {
@@ -29,7 +29,9 @@ export function entryRow(e, { date = true } = {}) {
   }
   const income = e.type === 'income';
   const adj = e.source === 'adjust' || e.source === 'start';
-  const sub = adj ? '残高合わせ' : income ? '収入' : mainCats(e).map(catName).join('・');
+  const sub = e.source === 'start' ? '残高合わせ'
+    : adj ? (income ? '記録より多かった' : '記録より少なかった')
+    : income ? '収入' : mainCats(e).map(catName).join('・');
   const where = acctOf(e) !== 'wallet' ? `${acctName(acctOf(e))}・` : '';
   const n = Array.isArray(e.items) && e.items.length > 1 ? `・${e.items.length}品` : '';
   return `<button type="button" class="erow" data-act="openEntry" data-id="${esc(e.id)}">
@@ -38,10 +40,12 @@ export function entryRow(e, { date = true } = {}) {
   </button>`;
 }
 
-// 財布・口座・貯金を選ぶボタンの並び（ids でしぼる）
-export function acctSeg(name, sel, ids = ['wallet', 'bank', 'savings'], act = 'pickAcct') {
-  return `<div class="seg" role="radiogroup">${ACCOUNTS.filter((a) => ids.includes(a.id))
-    .map((a) => `<button type="button" role="radio" aria-checked="${a.id === sel}" class="${a.id === sel ? 'on' : ''}" data-act="${act}" data-name="${esc(name)}" data-v="${a.id}">${esc(a.name)}</button>`)
+// お金の置き場所を選ぶボタンの並び
+// pay：払うとき（貯金はのぞく。選んでいれば出す）／ all：ぜんぶ
+export function acctSeg(name, sel, mode = 'all', act = 'pickAcct') {
+  const list = accounts().filter((a) => mode === 'all' || a.kind !== 'savings' || a.id === sel);
+  return `<div class="acctgrid" role="radiogroup">${list
+    .map((a) => `<button type="button" role="radio" aria-checked="${a.id === sel}" class="catpill ${a.id === sel ? 'on' : ''}" data-act="${act}" data-name="${esc(name)}" data-v="${esc(a.id)}">${esc(a.name)}</button>`)
     .join('')}</div>`;
 }
 

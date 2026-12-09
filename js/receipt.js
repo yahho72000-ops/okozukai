@@ -30,6 +30,7 @@ const RE = {
   subtotal: /小計/,
   tax: /(消費税|外税|内税|税額|税等)/,
   discount: /(値引|割引|引き|クーポン|OFF|off)/,
+  points: /ポイント\s*(利用|使用|支払|払|充当|値引)|(利用|使用)\s*ポイント/,
   qty: /(@\s*\d|単価|単\s*\d|\d+\s*(コ|個|点|本|枚|ヶ)\s*[xX×*]|[xX×]\s*\d+\s*(コ|個|点)?\s*$)/,
   noise: /(預|釣|つり|現金|対象|課税|ポイント|残高|支払|払い|クレジット|Tカード|ポイントカード|電子マネー|交通系|Suica|PASMO|ICOCA|nanaco|WAON|Edy|QUICPay|PayPay|d払|au ?PAY|楽天ペイ|メルペイ|iD|登録番号|事業者|担当|責|レジ(?!袋)|伝票|取引|端末|承認|会員|No\.|NO\.|番号|点数|お買上|返品|交換|発行|URL|http|www)/,
   note: /(ありがとう|いらっしゃい|ご来店|です|ます|ください|下さい|印は|※印|は軽減)/,
@@ -58,6 +59,7 @@ function kindOf(line) {
   if (RE.total.test(line) && !RE.notTotal.test(line)) return 'total';
   if (RE.subtotal.test(line)) return 'subtotal';
   if (RE.tax.test(line)) return /内/.test(line) ? 'taxIn' : 'tax';
+  if (RE.points.test(line)) return 'points';
   if (RE.discount.test(line)) return 'discount';
   if (RE.noise.test(line)) return 'noise';
   return 'item';
@@ -161,6 +163,9 @@ function pairUp(labels, prices) {
 
 // ---- 全体 ----
 
+// ポイントで払った分は、マイナスの品目にする（財布から出たお金に合わせる）
+export const POINTS_NAME = 'ポイントで払った分';
+
 export function parseReceipt(text, { today } = {}) {
   const lines = normalizeLines(text);
   const out = { store: '', date: null, items: [], total: null, taxExcluded: false, warnings: [] };
@@ -214,6 +219,7 @@ export function parseReceipt(text, { today } = {}) {
   const totals = [];
   const subtotals = [];
   const taxEx = [];
+  let pointsUsed = 0;
   for (const r of seq) {
     if (r.kind === 'item') {
       if (r.price < 0 && out.items.length) out.items[out.items.length - 1].price += r.price;
@@ -223,6 +229,7 @@ export function parseReceipt(text, { today } = {}) {
     } else if (r.kind === 'total') totals.push(r.price);
     else if (r.kind === 'subtotal') subtotals.push(r.price);
     else if (r.kind === 'tax') taxEx.push(r.price);
+    else if (r.kind === 'points') pointsUsed += Math.abs(r.price);
   }
 
   const sum = out.items.reduce((s, x) => s + x.price, 0);
@@ -241,6 +248,11 @@ export function parseReceipt(text, { today } = {}) {
     } else {
       out.warnings.push('品目の合計とレシートの合計が合いません');
     }
+  }
+  if (pointsUsed > 0 && out.total != null && pointsUsed < out.total) {
+    out.items.push({ name: POINTS_NAME, price: -pointsUsed, points: true });
+    out.total -= pointsUsed;
+    out.points = pointsUsed;
   }
   return out;
 }

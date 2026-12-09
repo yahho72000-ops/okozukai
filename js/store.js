@@ -1,7 +1,7 @@
 // アプリの状態と保存
 
 import { openDB, getAll, get, put, del, replaceAll } from './db.js';
-import { validEntry, isCat } from './model.js';
+import { validEntry, isCat, setAccounts, setCustomCats, DEFAULT_ACCOUNTS, fixedDue } from './model.js';
 import { uid } from './util.js';
 
 export const DEFAULT_SHORTCUT = 'おこづかいレシート';
@@ -16,6 +16,27 @@ export const state = {
   lastCat: 'food', // 手で入れるときに最初に選んでおくカテゴリ
 };
 
+// 設定の足りないところを埋める（前の版のデータもそのまま使えるように）
+function withDefaults(s) {
+  return {
+    shortcutName: DEFAULT_SHORTCUT,
+    theme: 'dark',
+    accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
+    customCats: [],
+    fixed: [],
+    fixedSkip: [],
+    noSpend: [],
+    receiptQuick: true,
+    ...s,
+  };
+}
+
+// 置き場所・自分のカテゴリを計算のほうに伝える
+export function applyRegistries(s = state.settings) {
+  setAccounts(s?.accounts || DEFAULT_ACCOUNTS);
+  setCustomCats(s?.customCats || []);
+}
+
 export async function load() {
   state.db = await openDB();
   const [settings, learned, entries] = await Promise.all([
@@ -23,13 +44,28 @@ export async function load() {
     get(state.db, 'meta', 'learned'),
     getAll(state.db, 'entries'),
   ]);
-  state.settings = settings ? { shortcutName: DEFAULT_SHORTCUT, theme: 'dark', ...settings } : null;
+  state.settings = settings ? withDefaults(settings) : null;
+  applyRegistries();
   state.learned = learned && typeof learned === 'object' ? learned : {};
   state.entries = (entries || []).filter(validEntry);
 }
 
+export function newSettings(s) {
+  return withDefaults(s);
+}
+
 export async function saveSettings() {
+  applyRegistries();
   await put(state.db, 'meta', state.settings, 'settings');
+}
+
+// 毎月の支払いで、日付が来たのにまだ記録していない分を記録する。戻り値：記録した数
+export async function runFixed(today) {
+  const st = state.settings;
+  if (!st?.fixed?.length) return 0;
+  const due = fixedDue(st.fixed, state.entries, st.fixedSkip, today);
+  for (const e of due) await putEntry(e);
+  return due.length;
 }
 
 export async function saveLearned() {
@@ -48,8 +84,14 @@ export async function putEntry(e) {
 }
 
 export async function deleteEntry(id) {
+  const e = state.entries.find((x) => x.id === id);
   await del(state.db, 'entries', id);
   state.entries = state.entries.filter((x) => x.id !== id);
+  // 毎月の支払いで作った記録を消したら、もう作り直さない
+  if (e?.source === 'fixed' && state.settings) {
+    state.settings.fixedSkip = [...new Set([...(state.settings.fixedSkip || []), id])].slice(-500);
+    await saveSettings();
+  }
 }
 
 // ---- バックアップ ----
@@ -70,18 +112,25 @@ export function checkBackup(data) {
   const s = data.settings;
   if (!s || !Number.isInteger(s.payday) || s.payday < 1 || s.payday > 31) return '設定が読めません';
   if (!Array.isArray(s.allowanceHistory) || !s.allowanceHistory.every((h) => Number.isInteger(h.amount) && /^\d{4}-\d{2}-\d{2}$/.test(h.from))) return 'お小遣いの額が読めません';
-  if (!Array.isArray(data.entries) || !data.entries.every(validEntry)) return '記録の中に読めないものがあります';
-  if (data.learned && (typeof data.learned !== 'object' || !Object.values(data.learned).every(isCat))) return '覚えたカテゴリが読めません';
-  return '';
+  // バックアップの中の「自分のカテゴリ」で確かめる（終わったら今のものに戻す）
+  setCustomCats(s.customCats || []);
+  try {
+    if (!Array.isArray(data.entries) || !data.entries.every(validEntry)) return '記録の中に読めないものがあります';
+    if (data.learned && (typeof data.learned !== 'object' || !Object.values(data.learned).every(isCat))) return '覚えたカテゴリが読めません';
+    return '';
+  } finally {
+    applyRegistries();
+  }
 }
 
 export async function importData(data) {
   const err = checkBackup(data);
   if (err) throw new Error(err);
-  const settings = { shortcutName: DEFAULT_SHORTCUT, theme: 'dark', ...data.settings };
+  const settings = withDefaults(data.settings);
   const learned = data.learned || {};
   await replaceAll(state.db, { entries: data.entries, meta: { settings, learned } });
   state.settings = settings;
+  applyRegistries();
   state.learned = learned;
   state.entries = [...data.entries];
 }
@@ -89,6 +138,7 @@ export async function importData(data) {
 export async function wipe() {
   await replaceAll(state.db, { entries: [], meta: {} });
   state.settings = null;
+  applyRegistries();
   state.learned = {};
   state.entries = [];
 }

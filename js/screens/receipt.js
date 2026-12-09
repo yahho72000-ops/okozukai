@@ -1,8 +1,9 @@
 // レシートの確認：読み取った店・日付・品目・カテゴリを直して保存
 
-import { state, putEntry, deleteEntry, saveLearned } from '../store.js';
+import { state, putEntry, deleteEntry, saveLearned, saveSettings } from '../store.js';
 import { PICKABLE, catName } from '../model.js';
 import { learn, guessCategory } from '../categorize.js';
+import { POINTS_NAME } from '../receipt.js';
 import { esc, yen, toInt, todayYmd, isYmd } from '../util.js';
 import { openSheet, closeSheet, toast, ask, icon } from '../ui.js';
 import { hdr, catGrid, acctSeg } from './common.js';
@@ -45,7 +46,7 @@ export function render() {
   <section class="card">
     <label class="field"><span class="lbl">お店</span><input type="text" data-df="store" value="${esc(d.store)}" maxlength="40" placeholder="（わからなければ空でOK）"></label>
     <label class="field"><span class="lbl">日付</span><input type="date" data-df="date" value="${esc(d.date)}" max="${todayYmd()}"></label>
-    <div class="field"><span class="lbl">どこから払った？</span>${acctSeg('draft', d.acct || 'wallet', d.acct === 'savings' ? ['wallet', 'bank', 'savings'] : ['wallet', 'bank'])}</div>
+    <div class="field"><span class="lbl">どこから払った？</span>${acctSeg('draft', d.acct || 'wallet', 'pay')}</div>
   </section>
   ${d.taxExcluded ? '<div class="hint">税抜きの金額だったので、合計（税込）に合わせて割り振りました。</div>' : ''}
   ${(d.warnings || []).filter((w) => !w.startsWith('品目の合計')).map((w) => `<div class="hint">${esc(w)}</div>`).join('')}
@@ -178,27 +179,11 @@ export const receiptActions = {
     if (!d) return;
     if (!isYmd(d.date)) return toast('日付を入れてください');
     if (d.items.some((it) => !Number.isInteger(it.price))) return toast('金額が空の品目があります');
-    const items = d.items.map((it) => ({ name: (it.name || '').trim() || '（名前なし）', price: it.price, cat: it.cat }));
-    const amount = items.reduce((s, x) => s + x.price, 0);
-    if (!items.length || amount <= 0) return toast('金額が 0 円です');
-    const store = (d.store || '').trim();
-    const before = d.id ? state.entries.find((x) => x.id === d.id) : null;
-    const entry = await putEntry({
-      id: d.id || undefined,
-      createdAt: before?.createdAt,
-      type: 'expense',
-      date: d.date,
-      amount,
-      ...(store ? { store } : {}),
-      items,
-      ...(d.acct && d.acct !== 'wallet' ? { acct: d.acct } : {}),
-      source: 'receipt',
-    });
-    state.learned = learn(state.learned, { store, items });
-    saveLearned();
+    if (!d.items.length || sumItems(d) <= 0) return toast('金額が 0 円です');
+    const { entry, before } = await storeDraft(d);
     state.draft = null;
     receiptActions.go(before ? 'history' : 'home');
-    toast(`${yen(amount)} を記録しました`, {
+    toast(`${yen(entry.amount)} を記録しました`, {
       undo: async () => {
         if (before) await putEntry(before);
         else await deleteEntry(entry.id);
@@ -207,6 +192,33 @@ export const receiptActions = {
     });
   },
 };
+
+// レシートの内容を記録にする（確認画面の保存と、合計が合ったときのすぐ保存で使う）
+export async function storeDraft(d) {
+  const items = d.items.map((it) => ({ name: (it.name || '').trim() || '（名前なし）', price: it.price, cat: it.cat }));
+  const amount = items.reduce((s, x) => s + x.price, 0);
+  const store = (d.store || '').trim();
+  const before = d.id ? state.entries.find((x) => x.id === d.id) : null;
+  const acct = d.acct || 'wallet';
+  const entry = await putEntry({
+    id: d.id || undefined,
+    createdAt: before?.createdAt,
+    type: 'expense',
+    date: d.date,
+    amount,
+    ...(store ? { store } : {}),
+    items,
+    ...(acct !== 'wallet' ? { acct } : {}),
+    source: 'receipt',
+  });
+  state.learned = learn(state.learned, { store, items: items.filter((it) => it.name !== POINTS_NAME) });
+  saveLearned();
+  if (state.settings.lastPay !== acct) {
+    state.settings.lastPay = acct;
+    saveSettings();
+  }
+  return { entry, before };
+}
 
 // 記録を開いて直す
 export function editReceipt(e) {

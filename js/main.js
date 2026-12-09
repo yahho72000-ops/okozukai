@@ -1,6 +1,7 @@
 // はじまり：読み込み・画面の切り替え・ボタンの受け付け
 
-import { state, load } from './store.js';
+import { state, load, runFixed } from './store.js';
+import { todayYmd } from './util.js';
 import { closeSheet, toast, icon } from './ui.js';
 import * as home from './screens/home.js';
 import * as add from './screens/add.js';
@@ -13,7 +14,7 @@ const SCREENS = {
   home: { render: home.render, mount: home.mount },
   add: { render: add.render },
   receipt: { render: receipt.render, mount: receipt.mount },
-  history: { render: history.render },
+  history: { render: history.render, mount: history.mount },
   settings: { render: settings.renderSettings },
   help: { render: settings.renderHelp },
 };
@@ -75,7 +76,7 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0b0b' : '#f6f5f2');
 }
 
-for (const m of [add.addActions, receipt.receiptActions, settings.settingsActions]) {
+for (const m of [add.addActions, receipt.receiptActions, settings.settingsActions, home.homeActions]) {
   m.go = go;
   m.rerender = rerender;
 }
@@ -85,6 +86,7 @@ const actions = {
   ...add.addActions,
   ...receipt.receiptActions,
   ...settings.settingsActions,
+  ...home.homeActions,
   closeSheet,
   nav(ds) {
     if (state.view.name === ds.v && !state.view.params?.cat && !state.view.params?.offset && !state.view.params?.waiting) {
@@ -121,6 +123,12 @@ const actions = {
       go('receipt');
     } else add.addActions.editManual(e);
   },
+  toastAction() {
+    const f = toast.action;
+    toast.action = null;
+    document.getElementById('toast-layer').innerHTML = '';
+    if (f) f();
+  },
   toastUndo() {
     const f = toast.undo;
     toast.undo = null;
@@ -142,10 +150,12 @@ document.addEventListener('click', (ev) => {
 });
 
 // ショートカットから戻ってきたとき：「貼り付ける」を出しておく
-document.addEventListener('visibilitychange', () => {
+document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !state.settings) return;
+  const added = await runFixed(todayYmd()).catch(() => 0);
   if (state.view.name === 'add' && state.view.params?.waiting) return;
-  if (state.view.name === 'home') rerender(); // 日付が変わっていたときのため
+  if (state.view.name === 'home' || added) rerender(); // 日付が変わっていたとき・毎月の支払いを記録したとき
+  if (added) toast(`毎月の支払いを ${added} 件記録しました`);
 });
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
@@ -165,8 +175,10 @@ async function boot() {
     return;
   }
   applyTheme();
+  const added = state.settings ? await runFixed(todayYmd()).catch(() => 0) : 0;
   state.view = { name: state.settings ? 'home' : 'setup', params: {} };
   render();
+  if (added) toast(`毎月の支払いを ${added} 件記録しました`);
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

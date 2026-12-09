@@ -25,15 +25,19 @@ export function closeSheet() {
 export const sheetEl = () => document.querySelector('#sheet-layer .sheet');
 
 let toastTimer = null;
-export function toast(msg, { undo, ms = 3200 } = {}) {
+// undo：「元に戻す」を押したとき／ action：{ label, fn } ほかのボタン（「直す」など）
+export function toast(msg, { undo, action, ms = 3200 } = {}) {
   const layer = document.getElementById('toast-layer');
   clearTimeout(toastTimer);
-  layer.innerHTML = `<div class="toast"><span>${esc(msg)}</span>${undo ? '<button type="button" data-act="toastUndo">元に戻す</button>' : ''}</div>`;
+  const btn = action ? `<button type="button" data-act="toastAction">${esc(action.label)}</button>` : undo ? '<button type="button" data-act="toastUndo">元に戻す</button>' : '';
+  layer.innerHTML = `<div class="toast"><span>${esc(msg)}</span>${btn}</div>`;
   toast.undo = undo || null;
+  toast.action = action?.fn || null;
   toastTimer = setTimeout(() => {
     layer.innerHTML = '';
     toast.undo = null;
-  }, undo ? 6000 : ms);
+    toast.action = null;
+  }, undo || action ? 6000 : ms);
 }
 
 // はい／いいえ を聞く（Promise で答えが返る）
@@ -77,6 +81,9 @@ const P = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   chevL: '<path d="M15 5l-7 7 7 7"/>',
   chevR: '<path d="M9 5l7 7-7 7"/>',
+  flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.6.2 1.6 1 2.6 2 3 0-3 .3-5.6.8-8.4z"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',
   swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };

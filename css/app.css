@@ -144,6 +144,9 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .meter { --fill: var(--series); position: relative; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--fill) 22%, var(--card)); margin-top: 8px; }
 .meter.st-over { --fill: var(--critical); }
 .meter-fill { height: 100%; border-radius: 6px; background: var(--fill); min-width: 0; }
+.meter.st-warn .meter-fill { border-radius: 6px 0 0 6px; }
+/* ペースより先に使った分（2px あけて赤） */
+.meter-ahead { position: absolute; top: 0; height: 100%; margin-left: 2px; background: var(--critical); border-radius: 0 6px 6px 0; }
 .meter-today { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
 .meter-legend { display: flex; justify-content: space-between; gap: 8px; font-size: .84rem; }
 .today-key { display: inline-block; width: 2px; height: 11px; background: var(--text); margin-right: 5px; vertical-align: -1px; }
@@ -162,23 +165,25 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .catbar { height: 10px; width: calc((100% - 5.6em) * var(--w)); min-width: 3px; background: var(--series); border-radius: 0 4px 4px 0; }
 .catamt { font-size: .84rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* 累計の線 */
+/* グラフ（縦棒・線） */
 .legend { display: inline-flex; align-items: center; gap: 4px; font-size: .74rem; font-weight: 400; color: var(--sub); }
 .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--series); margin: 0 2px 0 6px; vertical-align: middle; }
 .key.k-pace { border-top: 1.5px dashed var(--pace); }
 .key.k-none { border-top-color: transparent; }
+.key.k-bar { width: 10px; height: 10px; border: none; background: var(--series); border-radius: 2px; vertical-align: -1px; }
 .chart { position: relative; width: 100%; min-height: 190px; }
-.cum { display: block; width: 100%; height: auto; touch-action: pan-y; outline: none; user-select: none; -webkit-user-select: none; }
-.cum .grid { stroke: var(--grid); stroke-width: 1; }
-.cum .axis { stroke: var(--axis); stroke-width: 1; }
-.cum .tick { fill: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; }
-.cum .pace { stroke: var(--pace); stroke-width: 1.5; stroke-dasharray: 4 4; }
-.cum .pace-l { fill: var(--sub); font-size: 11px; }
-.cum .area { fill: var(--series); fill-opacity: .1; stroke: none; }
-.cum .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.cum .dot, .cum .cross-dot { fill: var(--series); stroke: var(--card); stroke-width: 2; }
-.cum .end-l { fill: var(--text); font-size: 12px; font-weight: 700; }
-.cum .cross { stroke: var(--sub); stroke-width: 1; }
+.viz { display: block; width: 100%; height: auto; touch-action: pan-y; outline: none; user-select: none; -webkit-user-select: none; }
+.viz .grid { stroke: var(--grid); stroke-width: 1; }
+.viz .axis { stroke: var(--axis); stroke-width: 1; }
+.viz .tick { fill: var(--sub); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz .pace { stroke: var(--pace); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.viz .pace-l { fill: var(--sub); font-size: 11px; }
+.viz .bar { fill: var(--series); }
+.viz .sel { fill: var(--sub); fill-opacity: .14; }
+.viz .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz .dot, .viz .cross-dot { fill: var(--series); stroke: var(--card); stroke-width: 2; }
+.viz .end-l { fill: var(--text); font-size: 12px; font-weight: 700; }
+.viz .cross { stroke: var(--sub); stroke-width: 1; }
 .tip { position: absolute; top: 0; z-index: 3; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; padding: 6px 10px; font-size: .78rem; box-shadow: 0 4px 14px var(--shadow); pointer-events: none; white-space: nowrap; }
 .tip-h { color: var(--sub); margin-bottom: 2px; }
 .tip-r { display: flex; align-items: center; gap: 6px; }
@@ -208,6 +213,9 @@ details.tbl td, .toptbl td { padding: 7px 0; border-bottom: 1px solid var(--line
 .money { display: flex; flex-direction: column; }
 .money-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .money-row b { font-size: 1.05rem; }
+.money-row.sub span { padding-left: 2px; }
+.money-row.subtotal { color: var(--sub); font-size: .9rem; }
+.money-row.subtotal b { font-size: .95rem; font-weight: 600; }
 .money-row.total { border-bottom: none; padding-top: 10px; }
 .money-row.total span { font-weight: 700; }
 .money-row.total b { font-size: 1.3rem; }
@@ -273,6 +281,32 @@ body.has-nav #tabbar {
 body.has-nav #app { padding-bottom: calc(env(safe-area-inset-bottom) + 88px); }
 
 @media (forced-colors: active) {
-  .meter-fill, .catbar { background: CanvasText; }
+  .meter-fill, .catbar, .meter-ahead { background: CanvasText; }
+  .viz .bar { fill: CanvasText; }
   .app-name, .brand { background: none; color: CanvasText; }
 }
+
+/* つづけた日数 */
+.streak { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; font-size: .9rem; min-height: 36px; }
+.streak > span:first-of-type, .streak > .ic + span { flex: 1; }
+.streak b { font-size: 1.1rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.streak-ic { width: 20px; height: 20px; color: var(--accent); }
+.streak-ic.off { color: var(--sub); }
+.tiny-ic { width: 14px; height: 14px; vertical-align: -2px; margin-right: 2px; }
+
+/* お知らせ */
+.notice { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.notice .btn3, .notice .btn2, .notice .btn { min-height: 44px; font-size: .92rem; }
+
+/* 置き場所を選ぶ */
+.acctgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.acctgrid .catpill { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 自分のカテゴリ */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; background: var(--card2); border-radius: 999px; padding: 4px 4px 4px 12px; font-size: .88rem; }
+.chip button { background: none; border: none; color: var(--sub); width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+.chip .ic { width: 16px; height: 16px; }
+.row-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.row-add .btn3 { width: auto; min-height: 48px; padding: 0 18px; }
+.erow > .ic { color: var(--sub); width: 18px; height: 18px; }
